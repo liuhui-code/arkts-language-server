@@ -1,5 +1,9 @@
 # ADR 0027：补全详情在普通诊断队列中的有界优先
 
+> 2026-11-27补充：[ADR0054](0054-bounded-foreground-diagnostic-yield.md)沿用本分类表，
+> 增加自动诊断兴趣的一次有界让路及同输入protected重试；不抢占原地同步、不修改原队列公平性。
+> 这是明确的新修订（Proposed/授权实施），不追认原设计已支持此行为，保留以下历史。
+
 - 日期：2026-10-27。
 - 状态：**Proposed；维护者已授权实现，candidate11调度回归及7204.609秒协议混合验证完成；按500ms体验目标跟踪尾延迟，未记录独立评审，不追认Accepted。**
 - 问题：[SOAK-30K-M003](../plans/2026-10-11-query-performance-follow-up-plan.md#soak-30k-m003)。

@@ -71,3 +71,29 @@ for (const action of ["body edit", "same-path replacement"]) test(`final source 
   assert.equal(visits, 2)
   assert.equal(api.takeCompletedFinalRegularSourceObservation(source, parentOf(source)), undefined)
 })
+
+for (const field of [undefined, "dev", "ino", "mode", "size", "mtimeMs", "ctimeMs"]) {
+  test(`configuration final first-side handoff keeps its later raw observation: ${field ?? "unchanged"}`, t => {
+    const { api, source, catalog, proof } = fixture(t)
+    const original = fs.lstatSync
+    let visits = 0, rawReads = 0
+    const run = () => api.withRequestInputValidation(() => {
+      assert.equal(proof.current(catalog, [], control), true)
+      api.validateRequestInput({}, 0, 0, () => {
+        if (++visits === 1) return true
+        fs.lstatSync = function(file, ...args) {
+          const stat = Reflect.apply(original, this, [file, ...args])
+          if (file !== source) return stat
+          rawReads++
+          return field ? Object.defineProperty(Object.create(stat), field, { value: stat[field] + 1 }) : stat
+        }
+        try { return api.configurationSourceIdentity(source, () => undefined, control.checkpoint)?.regularSource === true }
+        finally { fs.lstatSync = original }
+      })
+    }, () => { throw Error("configuration final source changed") })
+    if (field) assert.throws(run, /configuration final source changed/)
+    else run()
+    assert.equal(rawReads, 1, "completed original native first side plus this validator's independent later raw side")
+    assert.equal(api.takeCompletedFinalRegularSourceObservation(source, parentOf(source)), undefined)
+  })
+}

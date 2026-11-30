@@ -1,4 +1,5 @@
 import { WorkerLogDelivery } from "./worker-log-delivery.js"
+import type { ForegroundDiagnosticDemand } from "../contracts/semantic-engine.js"
 import type { ManagedSourceRegistration } from "../contracts/managed-source-namespace.js"
 import { Worker } from "node:worker_threads"
 import { SemanticWorkerRetirement } from "./semantic-worker-retirement.js"
@@ -66,6 +67,7 @@ export class SemanticWorkerHost {
   readonly #supervisors = new Map<string, RootSemanticWorkerSupervisor>()
   readonly #handlers = new Map<number, RootSemanticWorkerEndpointHandlers>()
   readonly #roots = new Set<string>()
+  readonly #foreground = new Set<(diagnosis: ForegroundDiagnosticDemand) => void>()
   #worker: Worker | undefined
   #watchdog: SemanticWorkerWatchdog | undefined
   #retirement: SemanticWorkerRetirement | undefined
@@ -77,6 +79,11 @@ export class SemanticWorkerHost {
   constructor(options: SemanticWorkerHostOptions) { this.#options = options; this.#logs = new WorkerLogDelivery(options.logger) }
 
   get rootUris(): readonly string[] { return [...this.#roots] }
+
+  onWillRunForegroundQuery(listener: (diagnosis: ForegroundDiagnosticDemand) => void): () => void {
+    this.#foreground.add(listener)
+    return () => { this.#foreground.delete(listener) }
+  }
 
   supervisor(rootUri: string): RootSemanticWorkerSupervisor {
     const existing = this.#supervisors.get(rootUri)
@@ -103,6 +110,12 @@ export class SemanticWorkerHost {
       initialPreparationConsumed: this.#options.initialPreparationConsumed?.(rootUri) ?? false })
     const supervisor = new RootSemanticWorkerSupervisor({
       rootUri, epoch, endpoint,
+      onForegroundDemand: (diagnosis, owner) => {
+        if (this.#disposed || this.#worker !== worker || diagnosis.expectedDocumentVersion === null) return
+        for (const root of this.#supervisors.values()) if (root.hasGlobalBarrier()) return
+        const demand = { uri: diagnosis.uri, workspaceId: rootUri, version: diagnosis.expectedDocumentVersion, owner }
+        for (const listener of this.#foreground) listener(demand)
+      },
       waitForDisposeDeadline: () => new Promise(resolve => setTimeout(resolve, 100)),
       queueTrace: this.#options.environment.ARKTS_SEMANTIC_QUEUE_TRACE === "1" && this.#options.logger
         ? new SemanticWorkerQueueTrace(this.#options.logger, rootUri, epoch) : undefined,
@@ -202,6 +215,7 @@ export class SemanticWorkerHost {
   dispose(): Promise<void> {
     if (this.#disposePromise) return this.#disposePromise
     this.#disposed = true
+    this.#foreground.clear()
     this.#logs.flush()
     return this.#disposePromise = this.replaceWorker(true).then(() => { this.#roots.clear() }).finally(() => this.#logs.flush())
   }

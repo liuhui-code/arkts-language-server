@@ -332,6 +332,8 @@ export interface SemanticCompletionResolveQuery extends SemanticQuery {
 
 export interface SemanticReferencesQuery extends SemanticQuery {
   includeDeclaration: boolean
+  /** Internal production purpose; never a completeness or cache-validity claim. */
+  readonly queryProofPurpose?: "query-cache"
 }
 
 export interface SemanticRenameQuery extends SemanticQuery {
@@ -381,7 +383,14 @@ export interface SemanticWorkspaceFileChangeBatch {
   }>
 }
 
+export type ForegroundDiagnosticDemand = Pick<DocumentSnapshot, "uri" | "workspaceId" | "version"> & {
+  /** Exact parent-side invocation identity; never serialized or reused by URI. */
+  readonly owner: object
+}
+
 export interface SemanticEnginePort {
+  /** Parent-side demand; automatic diagnostics may yield interest, not compiler ownership. */
+  onWillRunForegroundQuery?(listener: (diagnosis: ForegroundDiagnosticDemand) => void): () => void
   /** Successful physical replacement and input replay; not proof of semantic readiness. */
   onDidRecover?(listener: () => void): () => void
   initializeProject?(query: Omit<SemanticReadinessQuery, "prepare">): Promise<SemanticReadinessReport>

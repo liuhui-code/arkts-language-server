@@ -1,13 +1,33 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const Module = require("node:module")
-const { isMainThread, threadId } = require("node:worker_threads")
+const { isMainThread, threadId, parentPort } = require("node:worker_threads")
 
 if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
   const directory = path.dirname(process.env.ARKTS_LSP_LOG_DIR)
   if (!path.basename(directory).startsWith("arkts-semantic-ready-")) throw Error("private fixture required")
-  globalThis.__partialInitialObservation = (kind, value, detail = {}) => fs.appendFileSync(
-    path.join(directory, "partial-initialization.jsonl"), JSON.stringify({ kind, value, threadId, ...detail }) + "\n")
+  const output = path.join(directory, "partial-initialization.jsonl")
+  let pending = [], pendingBytes = 0
+  const flush = () => {
+    if (!pending.length) return
+    const batch = pending.join("")
+    pending = []; pendingBytes = 0
+    fs.appendFileSync(output, batch)
+  }
+  globalThis.__partialInitialObservation = (kind, value, detail = {}) => {
+    const record = JSON.stringify({ kind, value, threadId, ...detail }) + "\n", bytes = Buffer.byteLength(record)
+    if (pendingBytes + bytes > 64 * 1024) flush()
+    pending.push(record); pendingBytes += bytes
+    if (pendingBytes >= 64 * 1024) flush()
+  }
+  // Preserve every logical record before a result/control message, including
+  // degraded/error terminals. Trace-only log messages do not force tiny writes.
+  const post = parentPort.postMessage
+  parentPort.postMessage = function(message, ...args) {
+    if (message?.workerEvent !== "log") flush()
+    return Reflect.apply(post, this, [message, ...args])
+  }
+  process.on("exit", flush)
   if (process.env.ARKTS_TEST_WEAK_DIRECTORY_IDS === "1") {
     for (const method of ["statSync", "lstatSync"]) {
       const original = fs[method]

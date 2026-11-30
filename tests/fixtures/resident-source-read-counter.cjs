@@ -81,9 +81,11 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
       const hook = "const currentText = this.readSourceFile(filePath);"
       if (resident.split(hook).length !== 2) throw new Error("one actual resident source-read site required")
       resident = resident.replace(hook, "globalThis.__observeResidentSourceRead(filePath);\n" + hook)
+      // Bundlers may rename a local binding without changing this call's meaning.
+      const observedBefore = resident.match(/const before = observedSourceIdentity\(\s*filePath,\s*known\?\.stamp,\s*this\.checkpoint,\s*[A-Za-z_$][\w$]*\.directories(?:,\s*known \? sourceProjection\(source, filePath, known\.stamp\) : void 0)?\s*\);/g) ?? []
       const beforeSites = ["const before = diskIdentity(filePath);",
         "const before = requestFileIdentity(filePath, () => diskIdentity(filePath));",
-        "const before = observedSourceIdentity(filePath, known?.stamp, this.checkpoint, prepared.directories);"].filter(site => resident.includes(site))
+        ...observedBefore].filter(site => resident.includes(site))
       if (beforeSites.length !== 1) throw new Error("one actual before identity site required")
       for (const [stage, site] of [["before", beforeSites[0]],
         ["after", 'if (diskIdentity(filePath)?.stamp !== before.stamp)']]) {
@@ -96,9 +98,14 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
   }
   const post = parentPort.postMessage
   parentPort.postMessage = function(message, ...args) {
-    if (message?.workerEvent !== "log") fs.writeFileSync(path.join(directory, `resident-source-reads-${threadId}.json`),
+    if (message?.workerEvent !== "log") {
+      const destination = path.join(directory, `resident-source-reads-${threadId}.json`)
+      const temporary = destination + ".pending"
+      fs.writeFileSync(temporary,
       JSON.stringify({ pid: process.pid, threadId, referenceIdentityPhases: Object.fromEntries(referenceIdentityPhases), hostPhases: Object.fromEntries(hostPhases), rawIdentityPhases: Object.fromEntries(rawIdentityPhases), identityPhases: Object.fromEntries(identityPhases), phases: Object.fromEntries(
         [...phases].map(([phase, counts]) => [phase, Object.fromEntries(counts)])) }))
+      fs.renameSync(temporary, destination)
+    }
     return post.call(this, message, ...args)
   }
 }

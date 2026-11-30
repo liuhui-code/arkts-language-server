@@ -1,6 +1,6 @@
 import { resolvedPathIdentity } from "../../project/path-identity.js"
 import type { ProjectSourceRole } from "./project-source-role.js"
-import type { ScopeDependencyEnvironment } from "./scope-dependency-environment.js"
+import { scopeBaselineInputsCurrent, type ScopeDependencyEnvironment } from "./scope-dependency-environment.js"
 
 interface InfluenceNode { readonly opaque: boolean; readonly role?: ProjectSourceRole; readonly sourceHash?: string; readonly edges: readonly string[] }
 
@@ -8,7 +8,7 @@ interface InfluenceNode { readonly opaque: boolean; readonly role?: ProjectSourc
  * are order-independent. Merged/unknown domains keep the original importer roots. */
 export function independentMandatoryGlobals(env: ScopeDependencyEnvironment,
   nodes: ReadonlyMap<string, InfluenceNode>, allowed: readonly string[], checkpoint: () => void): ReadonlySet<string> {
-  if (!env.baselineInputs?.current(checkpoint)) return new Set()
+  if (!scopeBaselineInputsCurrent(env, checkpoint)) return new Set()
   // The configuration capsule and SDK Registry have different source ownership.
   // Every actual baseline AST must also match a fresh load-owned source read.
   for (const [file, hash] of env.baselineSourceHashes) {

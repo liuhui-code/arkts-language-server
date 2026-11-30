@@ -23,6 +23,13 @@ export interface ScopeDependencyEnvironment {
   readonly baselineSourceHashes: ReadonlyMap<string, string>
 }
 
+/** Only projection consumers opt in. Unknown proof producers retain raw checks. */
+export function scopeBaselineInputsCurrent(env: ScopeDependencyEnvironment, checkpoint: () => void): boolean {
+  const proof = env.baselineInputs
+  if (!proof) return false
+  return proof.observeCurrent ? proof.observeCurrent(checkpoint) : proof.current(checkpoint)
+}
+
 export function scopeDependencyEnvironment(rootPath: string, sdk: ProjectSdkSelection,
   resolver: LocalPackageResolver, options: ts.CompilerOptions, program: ts.Program,
   baselineInputs?: RetainedConfigurationProof): ScopeDependencyEnvironment {

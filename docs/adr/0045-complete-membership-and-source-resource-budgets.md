@@ -1397,6 +1397,21 @@ full/ordinary/Windows/endurance acceptance remains separate. See
 Module binding alias invalidation and true reverse influence are not declared done.
 Status remains Proposed; no watch-only consistency decision or review fabricated.
 
+### 2026-11-30 overlay cache rollback clarification (Proposed)
+
+Cancelled cache preparation
+may restore bookkeeping on an unchanged live overlay record without pretending a
+source-map write occurred. Require the actual producer's original still-current
+receipt, the same live overlay, identical content/version, and metadata-only
+restoration. Unknown/cloned/foreign receipts and any real set/delete/clear or ABA
+take the original revoking replacement path. Text equality alone cannot resurrect
+an epoch. This refines cache transaction rollback, not input validity; all disk,
+configuration, current/final and cancellation fences remain. Public controlled
+diagnostic cancellation RED polls1/400 unchanged roles, GREEN0; producer/ABA and
+commit controls are recorded in the
+[root-cause report](../reports/2026-11-30-completion-admission-and-rollback.md).
+No Accepted status or historical review is implied.
+
 ### Whole-group freshness coverage (2026-11-19, Proposed implementation refinement)
 
 NAV-FRESH-002 proves that READY whole groups cannot rely on projected operation-scope
@@ -1447,3 +1462,19 @@ actual reachability, catalog traversal and disk-authority checks remain.
 This refines the approved A-plan's derived-state maintenance; it does not accept
 watch-only B, alter historical ADR status, or introduce a second semantic engine.
 Evidence/alternatives/limits: [reverse-edge implementation](../reports/2026-11-19-incremental-reverse-edge-index.md).
+
+
+### 2026-11-28 封闭scope事实的显式最终消费（Proposed扩展）
+
+[ADR0055](0055-explicit-final-scope-fact-consumption.md)将M3的原始消费者结清机制扩展至明确封闭的
+scope解析/来源witness，只省额外顶层callback，原消费者仍真实验证所有child，精确owner/epoch/revision
+未结清则拒绝。不是启用通用final memo；未知/可变/不支持/预算不足的输入保留旧路径。
+依赖关系通过现有query组合的DAG边交接，避免memo命中重新展开全读集。开发回归中，未追认验收。
+
+
+### 2026-11-28 上述消费扩展实验的最终选择
+
+上节原Proposed扩展保留为历史提案；真实Photos对照未证明新增ScopeFactConsumption框架的收益，
+其初版还排挤原观察缓存。按[ADR0055](0055-explicit-final-scope-fact-consumption.md)不纳入最终候选，
+恢复原union/M3，不把回调减少等同IO减少。保留原始事实版本化条目快照、同步入口补齐及有资格的
+最终首侧观察交接；全部原始加载/物理/SDK/config/目录终检不放宽，最终验证另记。

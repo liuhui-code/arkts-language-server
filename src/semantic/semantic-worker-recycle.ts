@@ -10,6 +10,7 @@ import type { SemanticWorkerJsonValue } from "./worker-protocol.js"
 import { semanticWorkerDeadlines } from "./semantic-worker-watchdog.js"
 import { mutationTextBytes } from "./semantic-worker-input-guards.js"
 import { MAX_SEMANTIC_WORKER_TEXT_BYTES } from "./worker-protocol.js"
+import { cancellationError } from "./semantic-worker-supervisor-errors.js"
 
 interface RecycleOptions {
   readonly documents: ReadonlyMap<string, DocumentSnapshot>
@@ -45,8 +46,9 @@ export class SemanticWorkerRecycle {
   async request(rootUri: string, input: RootSemanticWorkerRequestInput,
     signal: AbortSignal | undefined, checkAvailable: () => void): Promise<SemanticWorkerJsonValue> {
     if (this.#active) await this.wait(signal)
+    if (signal?.aborted) throw cancellationError(workerAbortState(signal))
     checkAvailable()
-    const handle = this.#host.supervisor(rootUri).request(input)
+    const handle = this.#host.supervisor(rootUri).request(input, signal)
     this.#requests += 1
     const settled = () => {
       this.#requests -= 1

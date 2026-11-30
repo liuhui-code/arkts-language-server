@@ -3,9 +3,9 @@ import type { DocumentSnapshot } from "../contracts/document.js"
 import type { SemanticQuery } from "../contracts/semantic-engine.js"
 import type { StructuredLogger } from "../observability/logger.js"
 import type { SourceReferenceOwner } from "./references/source-reference-owner.js"
-import { hasLexicalReferenceCandidate } from "./references/reference-lexical-candidate-hint.js"
 import { SemanticWorkerSupervisorError } from "./semantic-worker-supervisor-errors.js"
 import { SemanticInputUnavailableError, SemanticResultInvalidatedError } from "../core/types/typescript-query-inputs.js"
+import { hasSourceNavigationCandidate } from "./source-local-navigation-hint.js"
 import { sourceReferenceAuthority, sourceReferenceBudgetAllows, sourceReferenceCheckpoint,
   sourceReferenceInputKey } from "./references/source-reference-input.js"
 
@@ -25,6 +25,7 @@ export function localNavigationToken(source: ts.SourceFile, offset: number,
   if (!token || invokesValue(token)) return undefined
   const parent = token.parent
   const allowed = ts.isVariableDeclaration(parent) && parent.name === token
+    || ts.isParameter(parent) && parent.name === token
     || ts.isBinaryExpression(parent) && (parent.left === token || parent.right === token)
     || ts.isReturnStatement(parent) && parent.expression === token
     || ts.isExpressionStatement(parent) && parent.expression === token
@@ -63,11 +64,11 @@ function invokesValue(node: ts.Node): boolean {
 export function trySourceLocalNavigation(query: SemanticQuery, owner: SourceReferenceOwner,
   documents: (() => Iterable<DocumentSnapshot>) | undefined, checkpoint: () => void,
   logger?: StructuredLogger) {
-  const hinted = { ...query, includeDeclaration: true }
-  const candidate = hasLexicalReferenceCandidate(hinted) || query.position.character > 0
-    && hasLexicalReferenceCandidate({ ...hinted, position: { ...query.position, character: query.position.character - 1 } })
-  if (!documents || !/\.(?:ts|ets)$/.test(query.document.uri) || !candidate
-    || !sourceReferenceBudgetAllows(process.env) || !sourceReferenceAuthority(query, documents())) return undefined
+  // This definition-specific hint only saves obviously inapplicable probes.
+  // The source compiler still owns all scope/completeness qualification.
+  if (!documents || !/\.(?:ts|ets)$/.test(query.document.uri)
+    || !sourceReferenceBudgetAllows(process.env) || !hasSourceNavigationCandidate(query, checkpoint)
+    || !sourceReferenceAuthority(query, documents())) return undefined
   checkpoint()
   const before = navigationInputKey(query)
   if (!before) return undefined

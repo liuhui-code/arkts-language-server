@@ -7,6 +7,7 @@ import { hasOperationScope } from "./operation-scope-execution.js"
 import type { ProjectFileAccessPort } from "../workspace/document-store.js"
 import { ProjectOperationScopes, type ProjectSyntaxProfile } from "./project-operation-scopes.js"
 import { resolvedPathIdentity } from "../../project/path-identity.js"
+import { containsResolvedPath } from "../../project/resolved-path-containment.js"
 
 interface GroupRoots {
   readonly id: string
@@ -24,7 +25,9 @@ export interface SemanticGroup {
 export class SemanticGroups {
   private readonly owners = new Map<string, string>()
   private readonly scanRoots = new Set<string>()
-  private readonly operationScopes = new Map<string, ProjectOperationScopes>()
+  private readonly operationScopes = new Map<string, {
+    readonly scopes: ProjectOperationScopes; readonly rootPath: string; readonly requireGroupOwner: boolean
+  }>()
   private readonly pendingScopes = new Map<string, ProjectOperationScopes>()
   private roots = new WeakMap<HarmonySemanticGraph, {
     readonly canonicalRootId: string
@@ -34,28 +37,50 @@ export class SemanticGroups {
   constructor(private readonly resolver: LocalPackageResolver, private readonly access?: ProjectFileAccessPort) {}
 
   owner(id: string): string { return this.owners.get(id) ?? id }
-  hasOperationScopes(rootId: string): boolean { return this.operationScopes.has(resolvedPathIdentity(rootId)) }
+  hasPendingOperationScopes(rootId: string): boolean { return this.pendingScopes.has(resolvedPathIdentity(rootId)) }
+  retireOperationScopes(rootId: string): void {
+    const key = resolvedPathIdentity(rootId), previous = this.operationScopes.get(key)
+    if (previous && !this.pendingScopes.has(key)) this.pendingScopes.set(key, previous.scopes)
+    this.operationScopes.delete(key)
+  }
+  hasOperationScopes(rootId: string, sourcePath?: string): boolean {
+    const owner = this.operationScopes.get(resolvedPathIdentity(rootId))
+    if (!owner) return false
+    if (!sourcePath || !owner.requireGroupOwner) return true
+    const model = this.resolver.projectFor(owner.rootPath), source = model.resolveSourceScope(sourcePath)
+    return source.scope.status === "ready" && source.physicalPath !== undefined
+      && model.physicalSourceRootsFor(source.scope).some(root => containsResolvedPath(root, source.physicalPath!))
+  }
   isScan(id: string): boolean { return this.scanRoots.has(id) }
   clear(): void { this.owners.clear(); this.scanRoots.clear(); this.operationScopes.clear(); this.pendingScopes.clear(); this.roots = new WeakMap() }
 
-  preparePartialWorkspace(workspace: SemanticWorkspaceView, profile: ProjectSyntaxProfile): void {
+  prepareOperationWorkspace(workspace: SemanticWorkspaceView, profile: () => ProjectSyntaxProfile, requireGroupOwner: boolean): void {
     if (!this.available(workspace)) return
     const key = resolvedPathIdentity(workspace.canonicalRootId)
-    const scopes = ProjectOperationScopes.create(workspace, profile, this.access, () => this.resolver.generation,
+    // A full-SDK group with at most one root cannot omit anything from a
+    // query rooted there. Keep its ordinary warm owner instead of constructing
+    // an SDK Program and dependency catalog solely to reproduce that scope.
+    if (requireGroupOwner && !this.all(workspace).some(group => group.workspace.semanticRootPaths!.length > 1)) {
+      this.pendingScopes.delete(key)
+      return
+    }
+    const scopes = ProjectOperationScopes.create(workspace, profile(), this.access, () => this.resolver.generation,
       this.pendingScopes.get(key), draft => this.pendingScopes.set(key, draft))
     if (scopes) {
       // Pure membership classification is useful even with partial SDK coverage.
       // This creates no project Program and grants no additional capabilities.
       this.all(workspace)
-      this.operationScopes.set(key, scopes); this.pendingScopes.delete(key)
+      this.operationScopes.set(key, { scopes, rootPath: workspace.rootPath, requireGroupOwner }); this.pendingScopes.delete(key)
     }
   }
 
-  decorate(workspace: SemanticWorkspaceView): SemanticWorkspaceView {
+  decorate(workspace: SemanticWorkspaceView, contextId: string): SemanticWorkspaceView {
     // Legacy/core adapters without a canonical membership receipt retain their
     // full compiler scope; they cannot authorize a projected operation scope.
     if (!workspace.canonicalRootId) return workspace
-    const scopes = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))
+    const owner = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))
+    if (owner?.requireGroupOwner && !this.owners.has(contextId)) return workspace
+    const scopes = owner?.scopes
     if (!scopes || !workspace.semanticRootPaths?.length || hasOperationScope(workspace)) return workspace
     const membership = workspace.projectMembership ?? this.access?.membershipFor?.(workspace.rootPath)
     if (!membership) return workspace
@@ -67,7 +92,7 @@ export class SemanticGroups {
   completionRoots(workspace: SemanticWorkspaceView, prefix: string) {
     if (!workspace.canonicalRootId) return undefined
     const key = resolvedPathIdentity(workspace.canonicalRootId), owner = this.operationScopes.get(key)
-    const snapshot = owner?.completionRoots(workspace, prefix)
+    const snapshot = owner?.scopes.completionRoots(workspace, prefix)
     return snapshot && { roots: snapshot.roots, current: () => this.operationScopes.get(key) === owner && snapshot.current() }
   }
 
@@ -86,17 +111,24 @@ export class SemanticGroups {
   select(workspace: SemanticWorkspaceView, membership: ProjectMembershipSnapshot): SemanticGroup | undefined {
     const scope = this.resolver.projectFor(workspace.rootPath).scopeFor(workspace.state.path)
     const group = this.all({ ...workspace, projectMembership: membership }).find(group => group.moduleRoot === scope.moduleRoot)
-    const scopes = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))
+    const scopes = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))?.scopes
     if (!group || !scopes) return group
     return { ...group, workspace: scopes.project(group.workspace, group.workspace.semanticRootPaths!,
-      [workspace.state.path, ...workspace.documents.filter(document => document.overlay).map(document => document.path)], group.id) }
+      [workspace.state.path, ...(workspace.semanticRootPaths ?? []),
+        ...workspace.documents.filter(document => document.overlay).map(document => document.path)], group.id) }
   }
 
   prepareInitial(workspace: SemanticWorkspaceView, limit: number, prepare: (group: SemanticGroup) => void): void {
     if (!initialPreparationActive()) return
     for (const group of this.all(workspace).slice(0, limit)) {
       initialPreparationCheckpoint()
-      prepare(group)
+      const owner = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))
+      // The root still certifies the whole project. Prewarm this stable query
+      // context for mandatory influence and open roots, not every future query.
+      const prepared = owner?.requireGroupOwner ? owner.scopes.project(group.workspace,
+        group.workspace.semanticRootPaths!, group.workspace.documents.filter(document => document.overlay)
+          .map(document => document.path), group.id) : group.workspace
+      prepare({ ...group, workspace: prepared })
     }
   }
 

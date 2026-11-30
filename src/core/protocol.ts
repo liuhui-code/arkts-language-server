@@ -9,6 +9,7 @@ export interface SemanticDocumentPosition {
   allowSnippets?: boolean
   completionDiscovery?: SemanticCompletionDiscovery
   expectedReferenceAnchor?: { path: string; line: number; column: number }
+  readonly queryProofPurpose?: "query-cache"
 }
 
 export interface SemanticCompletionDiscoveryCandidate {

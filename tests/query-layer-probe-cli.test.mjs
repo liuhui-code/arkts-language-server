@@ -14,21 +14,24 @@ const runner = path.resolve("scripts/bench/query-layer-probe.mjs")
 const sidecar = path.resolve("target/release", process.platform === "win32"
   ? "arkts-index-sidecar.exe" : "arkts-index-sidecar")
 
-test("compiler disposal checkpoints witness actual L3 service disposal with its native caller and exact recovery",
+for (const binding of ["function", "module-private"]) test(`compiler disposal checkpoints witness actual L3 service disposal with its native caller and exact recovery (${binding})`,
   { timeout: 30_000 }, async t => {
+    const start = binding === "function" ? 16 : 6
     const fixture = await makeQueryLayerFixture(t, {
-      files: { "Query.ets": "export function warmThing() { return 1 }\nexport function targetThing() { return 2 }\n" },
-      target: { kind: "definition", file: "Query.ets", symbol: "warmThing", position: { line: 0, character: 16 } },
+      files: { "Query.ets": binding === "function"
+        ? "export function warmThing() { return 1 }\nexport function targetThing() { return 2 }\n"
+        : "const warmThing=1\nconst targetThing=2\nexport {}\n" },
+      target: { kind: "definition", file: "Query.ets", symbol: "warmThing", position: { line: 0, character: start } },
       oracle: { schemaVersion: 1, locations: [{ file: "Query.ets", range: {
-        start: { line: 0, character: 16 }, end: { line: 0, character: 25 },
+        start: { line: 0, character: start }, end: { line: 0, character: start + 9 },
       } }] },
     })
     const oracle = path.join(fixture.directory, "disposal-recovery-oracle.json")
     fs.writeFileSync(oracle, JSON.stringify({ schemaVersion: 1, locations: [{ file: "Query.ets", range: {
-      start: { line: 1, character: 16 }, end: { line: 1, character: 27 },
+      start: { line: 1, character: start }, end: { line: 1, character: start + 11 },
     } }] }))
     fixture.suite.targets.push({ ...fixture.suite.targets[0], id: "unseen", symbol: "targetThing",
-      position: { line: 1, character: 16 }, oracle: { path: oracle, sha256: sha256File(oracle), verified: true } })
+      position: { line: 1, character: start }, oracle: { path: oracle, sha256: sha256File(oracle), verified: true } })
     fixture.suite.scenarios = [
       { id: "warm", targetId: "thing", bucket: "first-unseen-symbol" },
       { id: "recover", targetId: "unseen", bucket: "after-eviction" },
@@ -45,11 +48,21 @@ test("compiler disposal checkpoints witness actual L3 service disposal with its 
     assert.ok(Array.isArray(worker.compilerObjects.lifecycleEvents), "record actual native service lifecycle, not inferred factory counts")
     const disposals = worker.compilerObjects.lifecycleEvents.filter(event => event.method === "dispose")
     assert.ok(disposals.length > 0)
+    const called = (event, name) => event.caller.some(frame => frame.includes(name))
+    if (binding === "module-private") {
+      assert.ok(disposals.some(event => called(event, "SourceReferenceOwner.applyMemoryPressure")),
+        "the actual source-qualified service must be released at L3")
+      assert.ok(disposals.some(event => called(event, "SemanticCoordinator.applyMemoryPressure")),
+        "the prepared project service still owns its separate L3 lifetime")
+      assert.equal(worker.compilerObjects.serviceStarts, disposals.length)
+      assert.equal(worker.compilerObjects.successfulServiceDisposals, disposals.length)
+    }
     for (const event of disposals) {
       assert.equal(event.terminalStatus, "returned")
       assert.equal(event.elapsedMs, event.completedMs - event.startedMs)
       assert.ok(event.completedMs <= worker.observedAtMs)
-      assert.ok(event.caller.some(frame => frame.includes("disposeOfficialSemanticService")))
+      assert.ok(called(event, "disposeOfficialSemanticService")
+        || binding === "module-private" && called(event, "SourceReferenceOwner.dispose"))
     }
     assert.equal(report.inputIdentityUnchanged, true)
     assert.equal(report.releaseEligible, false)

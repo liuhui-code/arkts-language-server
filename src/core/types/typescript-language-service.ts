@@ -1,3 +1,4 @@
+import { arktsStructThisCompletionEntries } from "./typescript-struct-completion.js"
 import { touchReferenceSource } from "./reference-query-source.js"
 import { referenceInputFacts, canProveReferenceEnvironment } from "./reference-input-facts.js"
 import { navigationSymbols, compareDocumentSymbols } from "./typescript-document-symbols.js"
@@ -50,7 +51,9 @@ import { CooperativeWork } from "./cooperative-work.js"
 import { typescriptProgramStats, typescriptCacheStats, measureOfficialCompilerReadiness } from "./typescript-program-stats.js"
 import { sdkReadinessCoverage } from "./sdk-readiness-coverage.js"
 import { admitCompilerProgramObservation, compilerSyntaxProfile } from "./observe-compiler-program.js"
-import { OfficialReadinessState, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
+import { OfficialReadinessState, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessMode, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
+import type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
+export type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 import { TypeScriptContentVersions } from "./typescript-content-versions.js"
 import { applyTypeScriptContentChanges, membershipUpdate, removeTypeScriptProjectInputs, TypeScriptCompilerInputs } from "./typescript-compiler-inputs.js"
 import { createCompilerInputWitness, canRecoverCompilerSourceNamespace, observeAdmittedSourceRead, observePreparedSourceRead } from "./typescript-source-witness-updates.js"
@@ -60,7 +63,7 @@ import { queryTypeScriptRename } from "./typescript-rename-query.js"
 import { exactSourceRange, queryTypeScriptReferences, semanticLocationKey } from "./typescript-reference-query.js"
 import { currentWholeFileCallHierarchyItem, exactCallHierarchySelectionRange, exactSourceBoundaryRange } from "./typescript-call-hierarchy-range.js"
 import { IncompleteImplementationError, queryTypeScriptImplementations } from "./typescript-implementation-query.js"
-import { loadedConfigurationIsCurrent, assertCurrentQueryInputs, projectMembershipFailure, SemanticInputUnavailableError } from "./typescript-query-inputs.js"
+import { loadedConfigurationIsCurrent, assertCurrentQueryInputs, projectMembershipFailure, SemanticInputUnavailableError, isIncompleteSemanticResult } from "./typescript-query-inputs.js"
 import { admitReferenceQueryResult, queryAdmittedDefinition, queryValidatedResidentReferences } from "./typescript-resident-reference-query.js"
 import { normalizedDefinitionSpan } from "./typescript-definition-span.js"
 import { TypeScriptResidentReferenceState, type ResidentReferenceProofFailure } from "./typescript-resident-reference-state.js"
@@ -134,27 +137,6 @@ interface SafeCodeFix extends SemanticCodeFixCandidate {
   }>
 }
 
-export type TypeScriptSdkAmbientProfile = "full" | "common" | "core"
-
-export interface TypeScriptLanguageServiceEngineOptions {
-  onSdkSelected?: (workspaceRoot: string, selection: ProjectSdkSelection) => void
-  onScriptAdmission?: (fields: Readonly<Record<string, number>>) => void
-  onResidentReferenceProofFailure?: (failure: ResidentReferenceProofFailure) => void
-  packageResolver?: LocalPackageResolver
-  checkpoint?: () => void
-  hostCancellationToken?: ts.HostCancellationToken
-  readSourceFile?: (filePath: string) => string | null
-  projectFileAccess?: ProjectFileAccessPort
-  lazySnapshotLimits?: {
-    maxFiles?: number
-    maxBytes?: number
-  }
-  sdkConfiguration?: unknown
-  sdkAmbientProfile?: TypeScriptSdkAmbientProfile
-  residentReferenceReuse?: boolean
-  tolerateUnadmittedProjectDependencies?: boolean
-}
-
 export class TypeScriptLanguageServiceEngine {
   private readonly scripts = new Map<string, ScriptRecord>()
   private readonly projectMembershipPaths = new Set<string>()
@@ -189,6 +171,7 @@ export class TypeScriptLanguageServiceEngine {
   private projectMembershipRevision = 0
   private projectMembershipRootId: string
   private projectMembershipSourceUnavailable = false
+  private sourceUnavailableHostVersion: string | undefined
   private readonly packageResolver: LocalPackageResolver
   private overlayPaths: ReadonlyMap<string, string> | undefined
   private relativeModuleResolutionWork = 0
@@ -232,7 +215,10 @@ export class TypeScriptLanguageServiceEngine {
       isMember: filePath => this.projectMembershipPaths.has(filePath),
       membership: () => ({ rootId: this.projectMembershipRootId, revision: this.projectMembershipRevision }),
       unavailable: reason => {
-        if (reason === "read" || !this.tolerateUnadmittedProjectDependencies) this.projectMembershipSourceUnavailable = true
+        if (reason === "read" || !this.tolerateUnadmittedProjectDependencies) {
+          this.projectMembershipSourceUnavailable = true
+          this.sourceUnavailableHostVersion = this.host.getProjectVersion!()
+        }
       },
       observed: (filePath, fingerprint) => this.scriptAdmission.observeLazy(filePath, fingerprint,
         this.compilerScriptVersion(filePath, undefined, fingerprint)),
@@ -278,6 +264,12 @@ export class TypeScriptLanguageServiceEngine {
     assertSdkExportInputs(this.service)
   }
 
+  assertResultInputs(result: unknown, checkpoint = () => this.checkpoint?.()): void {
+    this.assertCurrentInputs(checkpoint)
+    // A failed project load belongs to this owner, not to global SDK readiness.
+    if (this.projectMembershipSourceUnavailable && !isIncompleteSemanticResult(result)) throw new SemanticInputUnavailableError()
+  }
+
   captureConfigurationBeforeSourceReset(checkpoint = () => this.checkpoint?.()) {
     return this.configurationWitness?.captureConfigurationBeforeSourceReset(checkpoint,
       file => canRecoverCompilerSourceNamespace(file, { rootPath: this.rootPath, workspacePhysicalRoot: this.workspacePhysicalRoot,
@@ -309,6 +301,11 @@ export class TypeScriptLanguageServiceEngine {
     }
     this.evict(protectedPaths)
     this.scriptAdmission.complete(this.scripts.size, this.generation)
+    // A new input domain may omit the failed source. Let its real Program load
+    // establish failures again; an unchanged failed domain remains refused.
+    if (this.projectMembershipSourceUnavailable && this.sourceUnavailableHostVersion !== this.host.getProjectVersion!()) {
+      this.projectMembershipSourceUnavailable = false
+    }
     if (this.residentReferencesState) {
       this.residentReferencesState.prepare(withLoadedReadinessMembership(workspace,
         this.projectMembershipStatus, this.projectMembershipRevision, this.projectMembershipPaths), this.generation, this.hostRoots.metadataNames())
@@ -334,7 +331,7 @@ export class TypeScriptLanguageServiceEngine {
   hasPreparedCompilerState(): boolean { return this.readiness.hasPreparedProgram || this.residentReferencesState?.hasObservedProgram === true }
   restoreReadinessRefreshIntent(): void { this.readiness.restoreQueryRefresh() }
 
-  semanticReadiness(workspace: SemanticWorkspaceView, mode: boolean | "query" | "query-prepare", trace?: ReadinessTrace, sourceNamespace?: ReadinessSourceVisitor) {
+  semanticReadiness(workspace: SemanticWorkspaceView, mode: ReadinessMode, trace?: ReadinessTrace, sourceNamespace?: ReadinessSourceVisitor) {
     return queryOfficialReadiness(this.readiness, { workspace, generation: this.generation,
       roots: this.hostRoots.metadataNames(), service: this.service, compilerOptions: this.options,
       sdk: this.sdkSelection, sdkRoots: this.sdkDeclarationPaths, sdkAmbientProfile: this.sdkAmbientProfile,
@@ -393,9 +390,10 @@ export class TypeScriptLanguageServiceEngine {
         : {}),
     }) as CompletionInfoCompat | undefined
     work.boundary()
-    this.assertCurrentInputs(() => work.boundary())
+    this.assertResultInputs(info, () => work.boundary())
     if (!info) return work.finish({ items: [], isIncomplete: false })
-    this.residentReferencesState?.captureCurrentProgram(this.service)
+    // The query lease owns input admission and hands successful proofs to
+    // resident reuse; completion must not prebuild that observation again.
     const completionEntries = arktsStructThisCompletionEntries(
       this.service,
       filePath,
@@ -696,7 +694,7 @@ export class TypeScriptLanguageServiceEngine {
       data.entryData as ts.CompletionEntryData | undefined,
     )
     work.boundary()
-    this.assertCurrentInputs(() => work.boundary())
+    this.assertResultInputs(details, () => work.boundary())
     if (!details) return work.finish(item)
     const detail = completionDisplayPartsText(details.displayParts ?? [], work) || item.detail
     const documentation = completionOptionalDisplayParts(
@@ -1354,7 +1352,7 @@ export class TypeScriptLanguageServiceEngine {
   ): SemanticReferenceQueryResult {
     return queryTypeScriptReferences({
       rootPath: this.rootPath, service: this.service, checkpoint: this.checkpoint,
-      captureInputs: canProveReferenceEnvironment(this.sdkSelection, this.sdkAmbientProfile) ? program => referenceInputFacts(this.configurationWitness, this.packageResolver, this.rootPath, () => this.checkpoint?.(), program, file => this.scripts.get(file)?.overlay ? this.scripts.get(file)?.sourceContent : undefined) : undefined,
+      captureInputs: canProveReferenceEnvironment(this.sdkSelection, this.sdkAmbientProfile, position.queryProofPurpose) ? program => referenceInputFacts(this.configurationWitness, this.packageResolver, this.rootPath, () => this.checkpoint?.(), program, file => this.scripts.get(file)?.overlay ? this.scripts.get(file)?.sourceContent : undefined) : undefined,
       membershipFailure: () => this.projectMembershipFailure(),
       querySource: filePath => touchReferenceSource(this.scripts.get(filePath), () => ++this.accessClock),
       sourceView: filePath => this.scripts.get(filePath) ?? this.loadLazySnapshot(filePath),
@@ -2228,52 +2226,6 @@ function callHierarchyItemKind(
       return "variable"
     default: return undefined
   }
-}
-
-function arktsStructThisCompletionEntries(
-  service: ts.LanguageService,
-  filePath: string,
-  offset: number,
-  entries: readonly ts.CompletionEntry[],
-): readonly ts.CompletionEntry[] {
-  const sourceFile = service.getProgram()?.getSourceFile(filePath)
-  if (!sourceFile) return entries
-  let owner: ts.StructDeclaration | undefined
-  const visit = (node: ts.Node, enclosing: ts.StructDeclaration | undefined): void => {
-    if (owner) return
-    const current = ts.isStructDeclaration(node) ? node : enclosing
-    if (
-      ts.isPropertyAccessExpression(node)
-      && node.expression.kind === ts.SyntaxKind.ThisKeyword
-      && offset >= node.expression.end
-      && offset <= node.end
-    ) {
-      owner = current
-      return
-    }
-    ts.forEachChild(node, (child) => visit(child, current))
-  }
-  visit(sourceFile, undefined)
-  if (!owner) return entries
-  const existing = new Map(entries.map((entry) => [entry.name, entry]))
-  const promoted = new Set<string>()
-  const sortText = entries[0]?.sortText ?? "0"
-  const additions: ts.CompletionEntry[] = []
-  for (const member of owner.members) {
-    const name = member.name && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))
-      ? member.name.text
-      : undefined
-    if (!name || promoted.has(name)) continue
-    let kind: ts.ScriptElementKind | undefined
-    if (ts.isMethodDeclaration(member)) kind = ts.ScriptElementKind.memberFunctionElement
-    else if (ts.isGetAccessorDeclaration(member)) kind = ts.ScriptElementKind.memberGetAccessorElement
-    else if (ts.isSetAccessorDeclaration(member)) kind = ts.ScriptElementKind.memberSetAccessorElement
-    else if (ts.isPropertyDeclaration(member)) kind = ts.ScriptElementKind.memberVariableElement
-    if (!kind) continue
-    additions.push(existing.get(name) ?? { name, kind, kindModifiers: "", sortText })
-    promoted.add(name)
-  }
-  return additions.length > 0 ? additions : entries
 }
 
 function isArktsCallHierarchyStruct(

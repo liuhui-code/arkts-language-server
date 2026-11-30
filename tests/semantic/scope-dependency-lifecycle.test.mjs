@@ -364,8 +364,10 @@ test("projected scope proofs avoid physical file resolution for unchanged omitte
     assert.equal(rows.length, 2)
     assert.ok(rows[1].count < 10, `unchanged role inputs share directory resolution: ${JSON.stringify(rows)}`)
     t.diagnostic(JSON.stringify({ graphTraversals: rows.map(row => row.graphTraversals) }))
-    assert.equal(rows[1].graphTraversals, 2,
-      "one successful query traversal and one independent final traversal suffice for unchanged graph inputs")
+    assert.equal(rows[1].graphTraversals, 1,
+      "the current node walk need not rebuild the unchanged final validation steps")
+    assert.deepEqual(rows[1].graphStepWalksByPhase, { final: 1 },
+      "the final proof must still execute its independent original-owner validation steps")
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 

@@ -1,5 +1,9 @@
 # ADR 0006: Interactive/global semantic scheduling
 
+> 2026-11-27 amendment: [ADR0054](0054-bounded-foreground-diagnostic-yield.md) proposes and implements
+> one automatic-diagnostic interest yield per input, with a protected retry. Original in-place compiler
+> synchronization stays non-preemptible and bounded by its existing supervisor. History below is retained.
+
 Status: **Accepted and implemented for references; broader global operations remain deferred**.
 
 2026-10-25 amendment: [ADR0023](0023-completion-cancellation-and-synchronization.md)

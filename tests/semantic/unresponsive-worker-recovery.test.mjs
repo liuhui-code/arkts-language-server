@@ -43,7 +43,12 @@ test("a cancelled nonreturning checker still reaches its original execution dead
   const f = fixture(t, { ARKTS_SEMANTIC_REQUEST_TIMEOUT_MS: "1500" })
   await ready(f)
   configure(f); await f.readiness(false)
-  f.fault("checker")
+  const warmRoots = [f.rootUri]
+  for (const root of warmRoots) {
+    const warm = await f.session.request("textDocument/hover", {textDocument:{uri:root + "/Main.ets"}, position:{line:1,character:14}})
+    assert.equal(warm.error,undefined,JSON.stringify(warm))
+  }
+  f.fault("checker",1,0,{method:"define",forceChecker:true})
   const id = f.session.nextRequestId++
   f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: definition(f) })
   await waitFor(() => fs.existsSync(path.join(f.directory, "unresponsive-entered.json")), "checker entry")
@@ -52,6 +57,7 @@ test("a cancelled nonreturning checker still reaches its original execution dead
   assert.equal(terminal.error?.code, -32800, JSON.stringify(terminal))
   await waitFor(() => f.events().some(e => e.event === "semantic.worker.recovery.complete"), "recovery")
   const stalled = f.events().find(e => e.event === "semantic.worker.unresponsive")
+  assert.equal(stalled.method, "define")
   assert.equal(stalled.reason, "execution-deadline")
   assert.equal(stalled.limitMs, 1500)
   assert.equal(stalled.phase, "checker")
@@ -161,7 +167,12 @@ test("cancelling a second root queued behind a synchronous stall settles without
   await f.session.transport.notification("arkts/semanticPreparation",
     m => m.params.rootUri === rootUri && m.params.phase === "complete", 10_000)
   configure(f); await f.readiness(false)
-  f.fault("checker")
+  const warmRoots = [f.rootUri, rootUri]
+  for (const root of warmRoots) {
+    const warm = await f.session.request("textDocument/hover", {textDocument:{uri:root + "/Main.ets"}, position:{line:1,character:14}})
+    assert.equal(warm.error,undefined,JSON.stringify(warm))
+  }
+  f.fault("checker",1,0,{method:"define",forceChecker:true})
   const blocked = f.session.nextRequestId++, queued = f.session.nextRequestId++
   f.session.transport.send({ jsonrpc: "2.0", id: blocked, method: "textDocument/definition", params: definition(f) })
   await waitFor(() => fs.existsSync(path.join(f.directory, "unresponsive-entered.json")), "checker entry")

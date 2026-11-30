@@ -124,7 +124,9 @@ export function readProjectAdmissionToken(entries: ReadonlyMap<string, ProjectFi
   canonicalRootId: string, catalogRevision: number, filePath: string): string | undefined {
   const entry = entries.get(canonicalRootId)
   if (!entry || entry.revision !== catalogRevision) return undefined
-  return entry.diskIdentities.get(path.resolve(filePath))
+  // Compiler callbacks already carry catalog-issued absolute paths. Preserve the
+  // lexical fallback for external callers without resolving an exact key again.
+  return entry.diskIdentities.get(filePath) ?? entry.diskIdentities.get(path.resolve(filePath))
 }
 
 /** Capture only the original strong catalog. Never reconcile or adopt a new generation. */

@@ -27,10 +27,10 @@ export function referenceInputFacts(witness: LoadedConfigurationWitness | undefi
   return result.length && retainedInputFactsCurrent(result, checkpoint) ? result : undefined
 }
 
-/** Do not add an all-Program diagnostic pass to legacy READY searches. The
- * partial producer requires a fully selected distribution, not a missing SDK. */
-export function canProveReferenceEnvironment(sdk: ProjectSdkSelection, ambientProfile: string): boolean {
+/** Legacy READY searches do not request another diagnostic pass. Explicit
+ * query qualification still requires an identified distribution, never a missing SDK. */
+export function canProveReferenceEnvironment(sdk: ProjectSdkSelection, ambientProfile: string, purpose?: "query-cache"): boolean {
   return sdk.ready && sdk.identity?.status === "identified" && ambientProfile === "full" && !!sdk.components?.length
     && sdk.components.every(component => !component.issue)
-    && (sdk.targetQualification?.status === "mismatch" || sdk.targetQualification?.status === "unverified")
+    && (purpose === "query-cache" || sdk.targetQualification?.status === "mismatch" || sdk.targetQualification?.status === "unverified")
 }

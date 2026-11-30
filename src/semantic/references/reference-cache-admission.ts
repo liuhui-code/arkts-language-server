@@ -8,6 +8,11 @@ import { assertReferenceQueryInputs, hasQueryCacheProof, matchesQueryCacheProof,
 
 type ReadReadiness = (query: SemanticReadinessQuery) => Promise<SemanticReadinessReport>
 
+export interface ReferenceCacheAdmission {
+  readonly queryProofPurpose?: "query-cache"
+  finalize(result?: SemanticReferencesOutcome, selection?: ReferenceCandidateSelection): Promise<string | undefined>
+}
+
 /** Global and query-local evidence have distinct eligibility, the same disk fence. */
 export function cachedReferenceResult(query: SemanticReferencesQuery, cache: ReferenceResultCache,
   readReadiness: ReadReadiness, onHit: (inputProof?: string) => void, canUseSourceCache?: () => boolean) {
@@ -37,19 +42,22 @@ export function cachedReferenceResult(query: SemanticReferencesQuery, cache: Ref
 
 /** Never elide the final disk read merely because global cache eligibility failed. */
 export async function referenceCacheAdmission(query: SemanticReferencesQuery, readReadiness: ReadReadiness,
-  requiresSourceAdmission = true) {
+  requiresSourceAdmission = true): Promise<ReferenceCacheAdmission> {
   const capture = requiresSourceAdmission ? true : "cache"
   const before = await readDiskAdmission(query, readReadiness, capture)
-  return async (result?: SemanticReferencesOutcome, selection?: ReferenceCandidateSelection) => {
-    const after = await readDiskAdmission(query, readReadiness, capture)
-    if (before.global !== undefined && before.global === after.global) {
+  return { queryProofPurpose: before.global === undefined && before.namespace !== undefined && before.programInputs
+    ? "query-cache" : undefined,
+    finalize: async (result, selection) => {
+      const after = await readDiskAdmission(query, readReadiness, capture)
+      if (before.global !== undefined && before.global === after.global) {
+        assertReferenceQueryInputs(query, result)
+        return before.global
+      }
+      if (before.namespace !== undefined && before.namespace === after.namespace)
+        return queryCacheProof(query, result, after.namespace, selection?.cacheCoverage)
       assertReferenceQueryInputs(query, result)
-      return before.global
-    }
-    if (before.namespace !== undefined && before.namespace === after.namespace)
-      return queryCacheProof(query, result, after.namespace, selection?.cacheCoverage)
-    assertReferenceQueryInputs(query, result)
-    return undefined
+      return undefined
+    },
   }
 }
 
@@ -64,5 +72,5 @@ async function readDiskAdmission(query: SemanticReferencesQuery, readReadiness: 
     && report.sourceNamespace?.diskSha256 && report.inputIdentity && report.coverage?.dependenciesComplete === true
     && report.readyCapabilities.includes(capability)
     ? `${report.semanticGeneration}:${report.inputIdentity.sha256}:${report.sourceNamespace.sha256}:${report.sourceNamespace.diskSha256}` : undefined
-  return { global, namespace: referenceNamespaceKey(query, report) }
+  return { global, namespace: referenceNamespaceKey(query, report), programInputs: report.sourceNamespace?.programInputs }
 }

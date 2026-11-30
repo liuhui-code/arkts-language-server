@@ -11,6 +11,7 @@ import { cacheLimit, MAX_LAZY_SNAPSHOTS, MAX_LAZY_SNAPSHOT_BYTES } from "./types
 import { createSourceDocument, type SourceDocument } from "./source-document.js"
 import { isRegularBoundedFile } from "./typescript-safe-source-read.js"
 import { compilerSourceReadFacts } from "./compiler-source-snapshots.js"
+import { sourceIdentityProjection, type SourceIdentityProjection } from "../../project/source-identity-projection.js"
 
 export interface LazySnapshotRecord {
   path: string
@@ -33,7 +34,12 @@ interface Hooks {
   readonly checkpoint: () => void
 }
 
-interface OwnedSnapshot { readonly record: LazySnapshotRecord; readonly stamp: string; readonly physicalPath: string }
+interface OwnedSnapshot {
+  readonly record: LazySnapshotRecord
+  readonly stamp: string
+  readonly physicalPath: string
+  readonly projection: SourceIdentityProjection | undefined
+}
 
 /** Strong LRU stays bounded; weak records live only while the compiler owns their snapshot. */
 export class TypeScriptLazySnapshots {
@@ -116,7 +122,8 @@ export class TypeScriptLazySnapshots {
     this.hooks.observed(filePath, record.sourceFingerprint)
     if (record.bytes <= this.maxBytes && this.maxFiles > 0) {
       if (identity && afterRead?.stamp === identity.stamp) {
-        this.owned.set(record.snapshot, { record, stamp: identity.stamp, physicalPath: identity.physicalPath })
+        this.owned.set(record.snapshot, { record, stamp: identity.stamp, physicalPath: identity.physicalPath,
+          projection: sourceIdentityProjection(filePath, identity.stamp) })
         this.paths.set(filePath, new WeakRef(record.snapshot))
       }
       this.records.set(filePath, record)
@@ -136,7 +143,7 @@ export class TypeScriptLazySnapshots {
     if (!input || input.record.admissionToken !== token) { this.forget(filePath); return undefined }
     const current = () => {
       this.hooks.checkpoint()
-      return observedSourceIdentity(filePath, input.stamp, this.hooks.checkpoint, this.directories)?.stamp === input.stamp
+      return observedSourceIdentity(filePath, input.stamp, this.hooks.checkpoint, this.directories, input.projection)?.stamp === input.stamp
     }
     if (!validateRequestInput(snapshot, 0, 0, current)) { this.forget(filePath); return undefined }
     return input.record
@@ -159,7 +166,7 @@ export class TypeScriptLazySnapshots {
     }
     if (snapshot === offered) return
     const record = { ...input.record, snapshot }
-    this.owned.set(snapshot, { record, stamp: input.stamp, physicalPath: input.physicalPath })
+    this.owned.set(snapshot, { ...input, record })
     this.paths.set(filePath, new WeakRef(snapshot))
     if (this.records.get(filePath) === input.record) this.records.set(filePath, record)
     this.owned.delete(offered!)

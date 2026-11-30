@@ -11,12 +11,17 @@ import { LspSession } from "./support/lsp-session.mjs"
 async function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-symbol-freshness-"))
   const server = path.join(directory, "server.cjs")
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  let session
+  t.after(async () => {
+    // The child owns asynchronous writers in this directory. A cleanup failure
+    // must preserve its files rather than removing a live producer's inputs.
+    if (session) await session.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
   buildSync({ entryPoints: [path.join(projectRoot, "tests/fixtures/lsp/workspace-symbol-freshness-server.ts")],
     bundle: true, platform: "node", target: "node20", format: "cjs", outfile: server })
-  const session = new LspSession({ command: process.execPath, args: [server, "--stdio"],
+  session = new LspSession({ command: process.execPath, args: [server, "--stdio"],
     cwd: directory, rootUri: pathToFileURL(directory).href })
-  t.after(() => session.close())
   await session.initialize()
   const wait = async name => {
     const deadline = Date.now() + 5000
@@ -28,8 +33,23 @@ async function fixture(t) {
   const release = name => fs.writeFileSync(path.join(directory, `${name}.release`), "yes")
   const uri = name => pathToFileURL(path.join(directory, name)).href
   await wait("index-open")
-  return { session, wait, release, uri }
+  return { session, directory, wait, release, uri }
 }
+
+test("workspace symbol fixture closes its real child before removing its writable directory", async t => {
+  const { session, directory } = await fixture(t)
+  const close = session.close.bind(session)
+  let observed
+  session.close = async options => {
+    observed = { exists: fs.existsSync(directory), running: session.transport.child.exitCode === null }
+    return close(options)
+  }
+  t.after(() => {
+    assert.deepEqual(observed, { exists: true, running: true })
+    assert.equal(session.transport.child.exitCode, 0)
+    assert.equal(fs.existsSync(directory), false)
+  })
+})
 
 for (const mutation of ["reopen", "change", "close", "unchanged", "cancel", "cancel-change"]) {
   test(`workspace symbols fence a pending overlay: ${mutation}`, async t => {

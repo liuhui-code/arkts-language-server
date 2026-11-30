@@ -276,6 +276,13 @@ export function requestFileIdentity(filePath: string,
   return current
 }
 
+/** Opt-in SDK projection observation. Its final qualification remains an
+ * independent raw read; reset admissions keep their own uncached API. */
+export function requestQueryConfigurationIdentity(filePath: string, directoryOnly: boolean, expected: string,
+  read: () => ConfigurationInputIdentity | undefined): ConfigurationValidationIdentity | undefined {
+  return finalizing ? read() : requestConfigurationIdentity(filePath, directoryOnly, expected, read)
+}
+
 /** Share validation observations, never the uncached guards surrounding an actual load. */
 export function requestConfigurationIdentity(filePath: string, directoryOnly: boolean, expected: string,
   read: () => ConfigurationInputIdentity | undefined): ConfigurationValidationIdentity | undefined {

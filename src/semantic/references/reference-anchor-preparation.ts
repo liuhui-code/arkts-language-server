@@ -96,14 +96,21 @@ export async function prepareReferenceAnchor(
   document?: DocumentSnapshot,
 ): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
   const prepareStarted = performance.now()
-  const workspace = prepareCompleteProjectWorkspace(documents, () => document?.source?.kind === "disk"
-    ? documents.prepareDiskSnapshot(position, document.text, true) : documents.prepare(position, true))
-  trace?.info("references.anchor.document-prepare.complete", {
-    durationMs: performance.now() - prepareStarted,
-    preparedDocuments: workspace.documents.length,
+  let resolveStarted = prepareStarted
+  const dispatch = withSynchronousInputPreparation(() => {
+    const workspace = prepareCompleteProjectWorkspace(documents, () => document?.source?.kind === "disk"
+      ? documents.prepareDiskSnapshot(position, document.text, true) : documents.prepare(position, true))
+    trace?.info("references.anchor.document-prepare.complete", {
+      durationMs: performance.now() - prepareStarted,
+      preparedDocuments: workspace.documents.length,
+    })
+    resolveStarted = performance.now()
+    // Resident queries retain their own lease/final fence. An isolated fallback
+    // is only dispatched after the synchronous preparation's union succeeds.
+    const ready = engines.prepareReferenceAnchor(workspace, position)
+    return withRequestInputValidation(() => ready, () => { throw new SemanticInputUnavailableError() })
   })
-  const resolveStarted = performance.now()
-  const definitions = await engines.referenceAnchor(workspace, position)
+  const definitions = await dispatch()
   trace?.info("references.anchor.resolve.complete", {
     durationMs: performance.now() - resolveStarted,
     definitions: definitions.length,
@@ -121,8 +128,9 @@ export async function prepareReferenceAnchor(
 }
 
 /** References and anchors share the same workspace/position identity conversion. */
-export function referenceQueryPosition(query: SemanticQuery,
+export function referenceQueryPosition(query: SemanticQuery & Pick<SemanticReferencesQuery, "queryProofPurpose">,
   projects: ProjectResolverPort) {
   const workspace = projects.projectFor(query.document.uri)
-  return { position: toLegacyPosition(query.document, query.position, workspace), rootPath: fileURLToPath(workspace.rootUri) }
+  return { position: { ...toLegacyPosition(query.document, query.position, workspace),
+    ...(query.queryProofPurpose ? { queryProofPurpose: query.queryProofPurpose } : {}) }, rootPath: fileURLToPath(workspace.rootUri) }
 }

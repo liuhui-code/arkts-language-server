@@ -14,9 +14,13 @@ interface DiagnosticDependencies {
   semantic: SemanticEnginePort
   snapshot(document: TextDocument): DocumentSnapshot
   onWorkspaceRefresh?(workspaceCount: number, documentCount: number): void
+  onForegroundYield?(uri: string, workspaceId: string, documentVersion: number): void
 }
 
+interface DiagnosticInput { readonly workspaceId: string; readonly epoch: number; readonly version: number }
+
 interface PendingDiagnostics {
+  readonly input: DiagnosticInput
   controller: AbortController
   timer: NodeJS.Timeout
   phase: "scheduled" | "preparing" | "semantic"
@@ -38,6 +42,7 @@ export function createDocumentDiagnostics({
   semantic,
   snapshot,
   onWorkspaceRefresh,
+  onForegroundYield,
 }: DiagnosticDependencies): DocumentDiagnostics {
   const pending = new Map<string, PendingDiagnostics>()
   const deferredUris = new Set<string>()
@@ -48,12 +53,13 @@ export function createDocumentDiagnostics({
   let disposed = false
   let quiescence = Promise.resolve()
   let testDelaySequence = 0
+  const yielded = new Map<string, DiagnosticInput>()
 
-  const cancel = (documentUri: string) => {
+  const cancel = (documentUri: string, reason = new Error("Diagnostics superseded")) => {
     const task = pending.get(documentUri)
     if (!task) return
     clearTimeout(task.timer)
-    task.controller.abort(new Error("Diagnostics superseded"))
+    task.controller.abort(reason)
     pending.delete(documentUri)
     if (task.phase === "scheduled") task.settle()
   }
@@ -126,6 +132,7 @@ export function createDocumentDiagnostics({
       }
     }, delay)
     pending.set(document.uri, {
+      input: { workspaceId: documentSnapshot.workspaceId, epoch, version: documentSnapshot.version },
       controller,
       timer,
       phase: "scheduled",
@@ -172,13 +179,45 @@ export function createDocumentDiagnostics({
   // Retirement invalidates pending work across all logical roots in the physical Worker.
   // Replay completion only requeues fresh snapshots; normal publication fences still apply.
   const unsubscribeRecovery = semantic.onDidRecover?.(() => {
-    for (const workspaceId of new Set(documents.all().map(document => snapshot(document).workspaceId))) {
+    const restored = documents.all().map(snapshot)
+    for (const workspaceId of new Set(restored.map(document => document.workspaceId))) {
       refreshWorkspace(workspaceId)
     }
+    // A replacement already interrupted this work. Give the restored input its
+    // protected retry, instead of inviting another cancellation-driven retirement.
+    // A real later edit/refresh has a different version/epoch and can yield again.
+    for (const document of restored) yielded.set(document.uri, {
+      workspaceId: document.workspaceId, epoch: workspaceEpochs.get(document.workspaceId)!, version: document.version,
+    })
+  })
+
+  // The existing diagnostic owner cancels its own interest. The Worker still
+  // drains the real cancellation terminal; a retry of this input is protected.
+  const unsubscribeForeground = semantic.onWillRunForegroundQuery?.(diagnosis => {
+    if (disposed) return
+    const uri = diagnosis.uri, task = pending.get(uri)
+    if (!task) return
+    const previous = yielded.get(uri), input = task.input
+    if (task.phase !== "semantic" || task.controller.signal !== diagnosis.owner || task.controller.signal.aborted
+      || input.workspaceId !== diagnosis.workspaceId || input.version !== diagnosis.version
+      || (workspaceEpochs.get(input.workspaceId) ?? 0) !== input.epoch
+      || previous?.workspaceId === input.workspaceId && previous.epoch === input.epoch && previous.version === input.version) return
+    yielded.set(uri, input)
+    cancel(uri, new Error("Automatic diagnostics yielding to foreground"))
+    quiescence = Promise.all([quiescence, task.settled]).then(() => {})
+    try { onForegroundYield?.(uri, input.workspaceId, input.version) } catch { /* Observation only. */ }
+    void task.settled.then(() => {
+      const document = documents.get(uri)
+      if (disposed || !document || pending.has(uri) || document.version !== input.version
+        || (workspaceEpochs.get(input.workspaceId) ?? 0) !== input.epoch
+        || snapshot(document).workspaceId !== input.workspaceId) return
+      update(document)
+    })
   })
 
   const close = (documentUri: string) => {
     cancel(documentUri)
+    yielded.delete(documentUri)
     deferredUris.delete(documentUri)
     void connection.sendDiagnostics({ uri: documentUri, diagnostics: [] })
   }
@@ -219,6 +258,8 @@ export function createDocumentDiagnostics({
     dispose: () => {
       disposed = true
       unsubscribeRecovery?.()
+      unsubscribeForeground?.()
+      yielded.clear()
       deferredUris.clear()
       dirtyWorkspaces.clear()
       workspaceEpochs.clear()

@@ -7,12 +7,12 @@ import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 import { withContextFailureEvidence } from "../support/context-failure-evidence.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-for (const mutation of [null, "sdk-config", "read-window", "read-window-drift", "read-window-drift-sdk-config", "read-window-namespace"]) {
+for (const mutation of [null, "sdk-config", "read-window", "read-window-drift", "read-window-drift-sdk-config", "read-window-namespace", "read-window-namespace-sdk-config"]) {
   test(`a retained source delta replaces only its actual read fact (mutation=${mutation})`,
     { timeout: 30_000 }, async t => {
       const readWindow = mutation?.startsWith("read-window")
       const drift = mutation?.includes("drift")
-      const namespace = mutation === "read-window-namespace"
+      const namespace = mutation?.startsWith("read-window-namespace")
       const { session, sdk, workspace, directory, rootUri, uri, events } = createReadinessFixture(t, {
         ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: "4096", ARKTS_REFERENCES_RESIDENT_FAST_PATH: "1",
         // The target completion must consume the injected read window before automatic diagnosis.
@@ -76,7 +76,7 @@ for (const mutation of [null, "sdk-config", "read-window", "read-window-drift", 
           } else assert.equal(witness.originalSize, witness.currentSize)
           if (drift) assert.ok(witness.currentMtimeMs - witness.originalMtimeMs > 1999)
           t.diagnostic(JSON.stringify({ mutation, rejectedRequestId: response.id, ...witness, caller: undefined }))
-          if (mutation === "read-window-drift-sdk-config") mutateSdk()
+          if (mutation.includes("sdk-config")) mutateSdk()
           watched(); session.changeDocument({ uri: target, version: 3, text: main("markerEnd") })
           const recovered = await complete(main("markerEnd"))
           t.diagnostic(JSON.stringify({ mutation, recovery: recovered, beforeContexts, afterContexts: contexts(),
@@ -85,8 +85,23 @@ for (const mutation of [null, "sdk-config", "read-window", "read-window-drift", 
               source: event.sourcePath && path.basename(event.sourcePath),
               resetReason: event.resetReason, newEntry: event.newEntry, ts: event.ts })) }))
           if (drift || namespace) assert.equal(contexts(), beforeContexts, "recovery must retain its original LS")
-          if (mutation === "read-window-drift-sdk-config" || namespace) assert.equal(recovered.error?.code, -32803, JSON.stringify(recovered))
-          else assertMarker(recovered, "markerEnd", "markerOld")
+          if (mutation.includes("sdk-config")) assert.equal(recovered.error?.code, -32803, JSON.stringify(recovered))
+          else {
+            assertMarker(recovered, "markerEnd", "markerOld")
+            if (namespace) {
+              // ADR0036: the later stable source read repairs its own failure,
+              // while the interrupted request above still has exactly one stale terminal.
+              assert.equal(recovered.result.isIncomplete, false)
+              assert.deepEqual(recovered.result.items.map(item => item.label), ["markerEnd"])
+            }
+          }
+          if (mutation === "read-window-namespace-sdk-config") {
+            assert.equal((await complete(main("markerEnd"))).error?.code, -32803,
+              "a repaired source must not recertify the silently changed SDK")
+            session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
+              params: { settings: { arkts: { sdk: { path: sdk } } } } })
+            assertMarker(await complete(main("markerEnd")), "markerEnd", "markerOld")
+          }
         }
       }
       assert.deepEqual((await session.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })

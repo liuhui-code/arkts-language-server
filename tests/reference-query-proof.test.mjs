@@ -182,7 +182,7 @@ test("candidate-scoped cache admission requires immutable complete index coverag
   assert.throws(() => queryCacheProof(query, result, namespace, coverage), error => error.code === "content-modified")
   return referenceCacheAdmission(query, async () => ({ rootUri: root, semanticState: "partial",
     unavailableReasons: ["sdk-inputs-incomplete"] })).then(admit =>
-      assert.rejects(admit(result), error => error.code === "content-modified",
+      assert.rejects(admit.finalize(result), error => error.code === "content-modified",
         "a missing namespace/cache eligibility cannot suppress a confirmed final input failure"))
 })
 

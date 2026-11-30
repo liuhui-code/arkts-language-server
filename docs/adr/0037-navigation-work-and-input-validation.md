@@ -433,3 +433,12 @@ NAV-SCOPE-PATH-METADATA-001沿用M1：组发布的绝对paths冻结后，共享�
 不满足仍保守回退，current/final围栏不变。目录生命周期同样要求完整URI+内容指纹。
 [因果证据与公开RED/GREEN](../reports/2026-11-22-reference-qualification-revocation.md)。
 本补充不更改本ADR状态，不将2752前候选门禁算到新父进程，也不宣称UI或耐久完成。
+
+### 2026-11-28 同步消费者迁移与原始声明数据（Proposed细化）
+
+[ADR0055](0055-explicit-final-scope-fact-consumption.md)补齐implementation、rename、call hierarchy、
+code action与reference anchor的原有同步交接，并按原事实版本复用LoadedConfigurationWitness条目。
+实际LS在原租约内独立终检；隔离anchor/verifier等原准备union成功后才派发。
+未新增跨请求有效bool。显式全工作区仍登记原完整成员证明，current投影不机械扩大。
+实验性的scope消费追踪框架无明确真实收益且曾排挤观察缓存，最终不采用；原union/M3保持。
+原提案和全部失败证据封存于ADR0055所链报告，不追认审阅或整体验收。

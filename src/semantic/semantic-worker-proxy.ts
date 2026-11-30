@@ -445,6 +445,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
     }, query, traceId, allowLocalSeed)
   }
   onDidRecover(listener: () => void): () => void { return this.#recovery.onDidRecover(listener) }
+  onWillRunForegroundQuery(listener: (diagnosis: Contract.ForegroundDiagnosticDemand) => void): () => void { return this.#host.onWillRunForegroundQuery(listener) }
 
   async dispose(): Promise<void> {
     if (this.#disposed) return

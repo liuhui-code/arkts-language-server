@@ -61,6 +61,7 @@ function runJob(data: ReferenceVerifierWorkerData): void {
   })
 
   let response: unknown
+  let referenceResult: ReturnType<TypeScriptLanguageServiceEngine["references"]> | undefined
   try {
     response = engine.withRequestModuleResolution(() => {
       const prepareStarted = performance.now()
@@ -97,6 +98,7 @@ function runJob(data: ReferenceVerifierWorkerData): void {
           ? { status: "incomplete" as const, reason: "source-unavailable" as const }
           : engine.references(data.position, data.includeDeclaration === true,
               data.tolerateUnadmittedProjectDependencies !== true)
+        referenceResult = result
         if (data.constructorScope && result.status === "complete") {
           const exclusions = constructorModuleExclusions(data.workspace, data.position.path, result, projectFileAccess)
           if (exclusions) result.constructorExcludedSources = exclusions
@@ -114,7 +116,8 @@ function runJob(data: ReferenceVerifierWorkerData): void {
         }
       }
     })
-    engine.assertCurrentInputs()
+    if (referenceResult) engine.assertResultInputs(referenceResult)
+    else engine.assertCurrentInputs()
   } catch (error) {
     response = {
       ok: false,

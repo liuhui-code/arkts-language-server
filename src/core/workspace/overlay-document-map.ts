@@ -1,6 +1,6 @@
 import path from "node:path"
 
-interface OverlayRecord {
+export interface OverlayRecord {
   readonly overlay: boolean
   readonly content: string
   readonly documentVersion?: number
@@ -58,6 +58,17 @@ export class OverlayDocumentMap<T extends OverlayRecord> extends Map<string, T> 
   overlayFor(file: string): { readonly content: string; readonly documentVersion?: number } | undefined {
     const record = this.get(path.resolve(file))
     return record?.overlay ? { content: record.content, documentVersion: record.documentVersion } : undefined
+  }
+
+  /** Cache metadata only, under this producer's still-current original receipt.
+   * Unknown/cloned receipts and any real source mutation take the revoking set
+   * path instead; final value equality alone never repairs an old lifecycle. */
+  restoreCacheRecord(file: string, snapshot: T, receipt: OverlayState): boolean {
+    const observed = observations.get(receipt), current = this.get(file)
+    if (observed?.owner !== this.owner || !receipt.current() || !snapshot.overlay || !current?.overlay
+      || current.content !== snapshot.content || current.documentVersion !== snapshot.documentVersion) return false
+    Object.assign(current, snapshot)
+    return true
   }
 
   overlayState(): OverlayState {

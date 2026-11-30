@@ -133,7 +133,8 @@ test("shared resolution owners compose their registered query inputs once while 
     for (const row of rows) {
       assert.ok(row.phases.prepare.calls > 96, "multiple importers must actually share resolution owners")
       assert.ok(row.phases.prepare.freshness === row.phases.prepare.unique, "registered shared binding inputs should compose once per owner")
-      assert.ok(row.phases.final.calls > 96)
+      assert.equal(row.phases.final.calls, row.phases.final.unique,
+        "one final graph walk must validate each original shared binding owner once")
       assert.equal(row.phases.final.freshness, row.phases.final.calls,
         "final checks keep their independent original observations")
     }
@@ -163,5 +164,57 @@ test("initial interleaved module discovery does not recompose an unchanged share
     assert.ok(shared.length, "initial preparation must actually revisit its shared lookup amid distinct new modules")
     for (const observed of shared) assert.ok(observed.freshness <= observed.unique,
       "adding unrelated lookup owners must not invalidate a completed immutable shared composition")
+    assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
+  })
+
+test("a shared final binding walk rejects lookup authority replaced during its first consumer and recovers",
+  { timeout: 30_000 }, async t => {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/binding-input-authority-drift.cjs"))}` })
+    for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), 'import "./Box"\nexport {}\n')
+    await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
+    await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
+    const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
+      position: positionAt(main, main.indexOf("GlobalThing") + 1) }
+    const expected = [{ uri: f.uri(`${folder}/Global.ets`), range: {
+      start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }]
+    const warm = await f.session.request("textDocument/typeDefinition", params)
+    assert.equal(warm.error, undefined, JSON.stringify(warm)); assert.deepEqual(warm.result, expected)
+    fs.writeFileSync(path.join(f.directory, "arm-binding-authority-drift"), "replace actual authority after first shared binding")
+    const rejected = await f.session.request("textDocument/typeDefinition", params)
+    assert.equal(rejected.error?.code, -32803, JSON.stringify(rejected))
+    assert.equal(rejected.result, undefined)
+    const rows = fs.readFileSync(path.join(f.directory, "binding-authority-drift.ndjson"), "utf8").trim().split("\n").map(JSON.parse)
+    assert.equal(rows.length, 1); assert.equal(rows[0].after, rows[0].before + 1)
+    const recovered = await f.session.request("textDocument/typeDefinition", params)
+    assert.equal(recovered.error, undefined, JSON.stringify(recovered)); assert.deepEqual(recovered.result, expected)
+    assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
+    assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
+  })
+
+for (const legacy of [false, true]) test(`SDK baseline observations share preparation but keep raw final qualification (legacy=${legacy})`,
+  { timeout: 30_000 }, async t => {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      ARKTS_TEST_BASELINE_RAW_ONLY: legacy ? "1" : "0",
+      NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/projection-baseline-observation.cjs"))}` })
+    for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), 'import "./Box"\nexport {}\n')
+    await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
+    await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
+    const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
+    for (let i = 0; i < 2; i++) {
+      const response = await f.session.request("textDocument/typeDefinition", params)
+      assert.equal(response.error, undefined, JSON.stringify(response))
+      assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
+        start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
+    }
+    const hot = fs.readFileSync(path.join(f.directory, "projection-baseline.ndjson"), "utf8").trim().split("\n").map(JSON.parse)
+      .filter(r => r.method === "typeDefinitions").at(-1)
+    t.diagnostic(JSON.stringify(hot))
+    assert.ok(hot.facts.length > 0 && hot.baselineCalls.query > 0, "the actual SDK baseline must authorize projection")
+    assert.equal(Object.values(hot.reads.query ?? {}).reduce((a, b) => a + b, 0), legacy ? hot.facts.length : 0,
+      "a repeated query observation may use preparation; an unknown legacy validator must stay raw")
+    assert.deepEqual(Object.keys(hot.reads.final).sort(), [...new Set(hot.facts)].sort())
+    assert.ok(Object.values(hot.reads.final).every(n => n === 1), "every original final fact must still perform its raw lookup")
+    assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })

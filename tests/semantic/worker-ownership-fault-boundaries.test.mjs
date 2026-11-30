@@ -118,13 +118,24 @@ test("uncertain cleanup quarantines a Registry shared with a healthy semantic gr
     fs.writeFileSync(path.join(directory, "build-profile.json5"), "{targets:[{name:'default'}]}")
     fs.writeFileSync(path.join(directory, "oh-package.json5"), JSON.stringify({ name,
       main: "./src/main/ets/A.ets", dependencies: {} }))
-    fs.writeFileSync(path.join(directory, "src/main/ets/A.ets"), "export function chosen() { return 1 }\nexport const use = chosen()\n")
-    if (name === "Beta") fs.writeFileSync(path.join(directory, "src/main/ets/Spare.ets"), "export const spare = 1\n")
+    if (name === "Alpha") fs.writeFileSync(path.join(directory, "src/main/ets/A.ets"), "export function chosen() { return 1 }\nexport const use = chosen()\n")
+
   }
+  await initializeReadinessFixture(f, 3)
+  const hover = file => f.request("textDocument/hover", {textDocument:{uri:f.uri(file)},position:{line:0,character:18}})
+  assert.ok((await hover("Alpha/src/main/ets/A.ets")).result)
+  assert.deepEqual((await f.request("arkts/benchmark/applyMemoryPressure", {level:"level3"})).result,{applied:"level3"})
+  assert.notEqual((await f.readiness(false)).result?.semanticState,"ready")
+  fs.writeFileSync(path.join(f.workspace,"Beta/src/main/ets/A.ets"),"export function chosen() { return 1 }\nexport const use = chosen()\n")
+  fs.writeFileSync(path.join(f.workspace,"Beta/src/main/ets/Spare.ets"),"export const spare = 1\n")
+  f.session.transport.send({jsonrpc:"2.0",method:"workspace/didChangeWatchedFiles",params:{changes:["A.ets","Spare.ets"].map(name=>({uri:f.uri("Beta/src/main/ets/"+name),type:1}))}})
+  assert.ok((await hover("Alpha/src/main/ets/A.ets")).result,"synchronize the new namespace before isolating Beta failure")
   f.write("build-fault.json", { stage: "snapshot", remaining: 1 })
   f.write("audit-release.json", { mode: "after", remaining: 1 })
-  await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
-  await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "failed", 10000)
+  const failed = await hover("Beta/src/main/ets/A.ets")
+  assert.equal(failed.error?.code,-32603,JSON.stringify(failed))
+  assert.match(failed.error.message,/Semantic worker unavailable/)
+  await until(()=>f.events().some(e=>e.event==="semantic.worker.recovery.complete"),"shared Registry fault recovery")
   const fault = rows(f, "audit-release.ndjson")[0]
   assert.equal(fault.physical, fs.realpathSync(path.join(f.workspace, "Beta/src/main/ets/A.ets")))
   assert.ok(fault.projectBefore.some(row => row.physical === fs.realpathSync(path.join(f.workspace, "Alpha/src/main/ets/A.ets")) && row.refs === 1))

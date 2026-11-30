@@ -39,7 +39,7 @@ test("definition crosses automatic reads with bounded fairness and current resul
     assert.deepEqual(navigation.result, [{ uri: f.uri("Unopened.ets"),
       range: { start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }])
     for (const response of await Promise.all(background)) assert.equal(response.error, undefined, JSON.stringify(response))
-    const dispatched = f.events().slice(start).filter(e => e.event === "semantic.queue.worker.dispatch.started")
+    const dispatched = f.events().slice(start).filter(e => e.event === "semantic.queue.worker.dispatch.started" && e.method !== "diagnose")
     const index = dispatched.findIndex(e => e.method === "define" && e.uri === f.uri("Main.ets"))
     assert.equal(index, 0, `queued automatic reads must not hide navigation: ${JSON.stringify(dispatched)}`)
     assert.equal(dispatched[1].method, "documentHighlights", "the bypassed oldest read still runs next")
@@ -49,6 +49,9 @@ test("definition crosses automatic reads with bounded fairness and current resul
     const diagnostic = await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === f.uri("Held.ets") && m.params.version === 1, 10_000)
     assert.ok(diagnostic.params.diagnostics.some(d => d.code === 2322))
+    const retry = f.events().slice(start).filter(e => e.event === "semantic.queue.worker.dispatch.started" && e.method === "diagnose")
+    assert.equal(retry.length, 1, "the yielded automatic diagnosis owns one complete retry, separate from the twelve reads")
+    assert.equal(f.events().slice(start).filter(e => e.event === "diagnostics.foreground.yield").length, 1)
   })
 
 async function until(check) {

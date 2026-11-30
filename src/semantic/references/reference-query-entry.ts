@@ -51,6 +51,7 @@ export async function runWorkerReferenceQuery(query: SemanticReferencesQuery, en
     if (result) return result
   }
   const cacheAdmission = await referenceCacheAdmission(query, entry.readiness, runtime.strategy !== "legacy")
+  const queryProofPurpose = runtime.strategy === "legacy" ? undefined : cacheAdmission.queryProofPurpose
   const snapshot = entry.inputs.capture(query.document.workspaceId,
     entry.documents(), entry.projectConfiguration, entry.sdkConfiguration)
   if (!sourceCandidate) logReferenceCache(entry.logger, entry.cache, "references.cache.miss", traceId)
@@ -58,11 +59,12 @@ export async function runWorkerReferenceQuery(query: SemanticReferencesQuery, en
     traceId, logger: entry.logger, cache: entry.cache, cacheAdmission, strategy: runtime.strategy,
     preferQualified: runtime.strategy === "indexed-batched" && runtime.residentFastPath
       && hasLexicalReferenceCandidate(query),
-    preferResident: entry.queriedRoots.has(query.document.workspaceId) && runtime.residentFastPath
+    preferResident: queryProofPurpose === undefined && entry.queriedRoots.has(query.document.workspaceId) && runtime.residentFastPath
       && (entry.environment.ARKTS_REFERENCES_RESIDENT_FIRST ?? "1") === "1",
     assertCurrent: () => entry.assertCurrent(snapshot),
     selectCandidates: () => entry.candidates(query, snapshot, traceId),
     forceLegacy: () => entry.forceLegacy(query.document.workspaceId),
-    dispatch: args => entry.dispatch(query, args), retryWithoutSeed: () => entry.retry(query),
+    dispatch: args => entry.dispatch(query, { ...args,
+      ...(queryProofPurpose && args.forceLegacy !== true ? { queryProofPurpose } : {}) }), retryWithoutSeed: () => entry.retry(query),
   })
 }

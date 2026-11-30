@@ -5,6 +5,7 @@ import type { SemanticMemoryLevel } from "../coordinator/semantic-coordinator.js
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { localNavigationToken } from "../source-local-navigation.js"
+import { sourceLocalDefinitionProof } from "../source-local-definition-proof.js"
 import { toPublicRange } from "../legacy-result-mappers.js"
 import type { SemanticQuery, SemanticDefinition, SemanticReferencesQuery, SemanticReferencesOutcome, VersionedSemanticResult } from "../../contracts/semantic-engine.js"
 import type { StructuredLogger } from "../../observability/logger.js"
@@ -58,9 +59,7 @@ export class SourceReferenceOwner {
       const definitions = service.getDefinitionAtPosition(file, offset) ?? []
       // Keep the compiler's actual cursor result, then prove the exact selected
       // identifier. End-of-token cursors need not force a whole-project query.
-      const proof = lexicalReferenceProof(program, file, token.getStart(source), query.document.text, true,
-        definitions, () => this.active!.checkpoint())
-      if (!proof) return undefined
+      if (!sourceLocalDefinitionProof(program, source, token, definitions, () => this.active!.checkpoint())) return undefined
       const document = createSourceDocument(query.document.text)
       return definitions.map(target => ({ uri: pathToFileURL(file).href,
         range: toPublicRange(document.generatedSpanToSourceRange(target.textSpan.start, target.textSpan.length)) }))
@@ -91,7 +90,7 @@ export class SourceReferenceOwner {
       const result = run(this.service, program, source, file, offset)
       this.active.checkpoint()
       if (result === undefined) return miss()
-      try { logger?.info(event, { profile: event === "references.source-owner.complete" ? SOURCE_REFERENCE_PROFILE : "source-lexical-navigation-v1",
+      try { logger?.info(event, { profile: event === "references.source-owner.complete" ? SOURCE_REFERENCE_PROFILE : "source-lexical-navigation-v2",
         durationMs: performance.now() - started, programSourceFiles: program.getSourceFiles().length,
         sdkSourceFiles: 0, locations: sourceResultLocations(result) }) } catch { /* Observation only. */ }
       return { documentVersion: query.document.version, value: result }

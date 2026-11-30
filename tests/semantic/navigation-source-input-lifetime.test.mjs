@@ -164,3 +164,69 @@ for (const method of ["definition", "references"]) test(`physical overlay retarg
   assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
   assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
 })
+
+for (const [name, text, symbol] of [
+  ["parameter", "export function run(parameter:number){return parameter}\n", "parameter"],
+  ["module variable", "const TAG=1; export function run(){return TAG}\n", "TAG"],
+]) {
+  test(`${name} navigation preserves overlay/disk authority across silent edits and close/reopen`,
+    { timeout: 30000 }, async t => {
+    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t)
+    const file = path.join(sourceRoot, "Main.ets"), uri = f.uri(`${folder}/Main.ets`)
+    fs.writeFileSync(file, text)
+    await initializeReadinessFixture(f, 100)
+    const query = async current => {
+      const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+        position: positionAt(current, current.lastIndexOf(symbol) + 1) })
+      assert.equal(response.error, undefined, JSON.stringify(response))
+      assert.deepEqual(response.result, [{ uri, range: { start: positionAt(current, current.indexOf(symbol)),
+        end: positionAt(current, current.indexOf(symbol) + symbol.length) } }])
+    }
+    f.session.openDocument({ uri, version: 1, text })
+    await query(text)
+    const edited = "// silent disk edit\n" + text
+    fs.writeFileSync(file, edited)
+    await query(text)
+    f.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri } } })
+    await query(edited)
+    f.session.openDocument({ uri, version: 1, text: edited })
+    await query(edited)
+    f.session.changeDocument({ uri, version: 2, text })
+    await query(text)
+    assert.equal(f.events().filter(event => event.event === "navigation.source-owner.complete").length, 5)
+    assert.equal(f.events().filter(event => event.event === "semantic.worker.started").length, 1)
+    assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
+  })
+
+  test(`${name} navigation rejects same-byte physical replacement before final publication and recovers`,
+    { timeout: 30000 }, async t => {
+    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t, undefined, {
+      NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/source-navigation-final-replacement.cjs"))}`,
+    })
+    const file = path.join(sourceRoot, "Main.ets"), uri = f.uri(`${folder}/Main.ets`)
+    fs.writeFileSync(file, text)
+    const timestamp = Math.floor(Date.now() / 1000)
+    fs.utimesSync(file, timestamp, timestamp)
+    await initializeReadinessFixture(f, 100)
+    f.session.openDocument({ uri, version: 1, text })
+    const params = { textDocument: { uri }, position: positionAt(text, text.lastIndexOf(symbol) + 1) }
+    const plan = path.join(f.directory, "source-final-replacement")
+    fs.writeFileSync(plan, "replace at original final input fence")
+    const stale = await f.session.request("textDocument/definition", params)
+    const fired = JSON.parse(fs.readFileSync(plan + ".fired", "utf8"))
+    assert.notEqual(fired.before.ino, fired.after.ino)
+    assert.equal(fired.before.size, fired.after.size)
+    assert.equal(fired.before.mtimeMs, fired.after.mtimeMs)
+    assert.equal(stale.error, undefined, JSON.stringify(stale))
+    assert.deepEqual(stale.result, [])
+    assert.equal(f.events().filter(event => event.event === "request.completed"
+      && event.method === "textDocument/definition" && event.outcome === "stale").length, 1)
+    const current = await f.session.request("textDocument/definition", params)
+    assert.equal(current.error, undefined, JSON.stringify(current))
+    assert.deepEqual(current.result, [{ uri, range: { start: positionAt(text, text.indexOf(symbol)),
+      end: positionAt(text, text.indexOf(symbol) + symbol.length) } }])
+    assert.equal(f.events().filter(event => event.event === "navigation.source-owner.complete").length, 2)
+    assert.equal(f.events().filter(event => event.event === "semantic.worker.started").length, 1)
+    assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
+  })
+}

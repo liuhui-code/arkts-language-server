@@ -1,4 +1,6 @@
 import { OverlayDocumentMap } from "./overlay-document-map.js"
+import { beginCacheTransaction, captureCacheRecord, captureCacheClosure, rollbackCacheTransaction,
+  type DocumentCacheTransaction as CacheTransaction } from "./document-cache-transaction.js"
 import { readProjectMembership, readProjectAdmissionToken, validateCachedMembershipBeforeCapture, captureProjectIdentityProof, currentMembershipCapacityFailure } from "./project-membership-access.js"
 import { refreshMembershipSnapshot, type ProjectMembershipRefresh } from "./project-membership-refresh.js"
 import { ManagedSourceNamespaces } from "./managed-source-namespaces.js"
@@ -85,13 +87,7 @@ type BudgetedDiskLoadResult =
   | { status: "loaded"; record: DocumentRecord }
   | { status: "budget-exceeded" }
 
-interface DocumentCacheTransaction {
-  records: Map<string, DocumentRecord | undefined>
-  closures: Map<string, DependencyClosureCacheEntry | undefined>
-  cachedBytes: number
-  accessClock: number
-  committed: boolean
-}
+type DocumentCacheTransaction = CacheTransaction<DocumentRecord, DependencyClosureCacheEntry>
 
 export interface SemanticOperationControl {
   checkpoint(): void
@@ -1062,38 +1058,22 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
   }
 
   private beginDocumentCacheTransaction(): DocumentCacheTransaction {
-    return {
-      records: new Map(),
-      closures: new Map(),
-      cachedBytes: this.cachedBytes,
-      accessClock: this.accessClock,
-      committed: false,
-    }
+    return beginCacheTransaction(this.cachedBytes, this.accessClock, this.documents.overlayState())
   }
 
   private captureDocumentRecord(transaction: DocumentCacheTransaction, filePath: string): void {
-    if (transaction.records.has(filePath)) return
-    const previous = this.documents.get(filePath)
-    transaction.records.set(filePath, previous ? { ...previous } : undefined)
+    captureCacheRecord(transaction, this.documents, filePath)
   }
 
   private captureDependencyClosure(transaction: DocumentCacheTransaction, ownerPath: string): void {
-    if (transaction.closures.has(ownerPath)) return
-    transaction.closures.set(ownerPath, this.dependencyClosures.get(ownerPath))
+    captureCacheClosure(transaction, this.dependencyClosures, ownerPath)
   }
 
   private rollbackDocumentCacheTransaction(transaction: DocumentCacheTransaction): void {
-    if (transaction.committed) return
-    for (const [filePath, record] of transaction.records) {
-      if (record) this.documents.set(filePath, record)
-      else this.documents.delete(filePath)
-    }
-    for (const [ownerPath, closure] of transaction.closures) {
-      if (closure) this.dependencyClosures.set(ownerPath, closure)
-      else this.dependencyClosures.delete(ownerPath)
-    }
-    this.cachedBytes = transaction.cachedBytes
-    this.accessClock = transaction.accessClock
+    const restored = rollbackCacheTransaction(transaction, this.documents, this.dependencyClosures)
+    if (!restored) return
+    this.cachedBytes = restored.cachedBytes
+    this.accessClock = restored.accessClock
   }
 
   private loadFromDiskWithinTransaction(

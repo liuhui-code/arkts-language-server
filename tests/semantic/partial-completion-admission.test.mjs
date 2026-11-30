@@ -2,7 +2,39 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
-import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { createReadinessFixture, initializeReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+
+for (const unresolved of [false, true]) test(`initialization observer preserves every record with bounded writes (unresolved=${unresolved})`,
+  { timeout: 30_000 }, async t => {
+    const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
+      ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "10000", NODE_OPTIONS: ["partial-observation-write-count.cjs", "partial-initialization-observation.cjs"]
+        .map(name => `--require=${JSON.stringify(path.resolve("tests/fixtures", name))}`).join(" ") })
+    fs.mkdirSync(path.join(f.workspace, "noise"))
+    for (let index = 0; index < 32; index++) fs.writeFileSync(path.join(f.workspace, "noise", `Unused${index}.ts`), "export {}\n")
+    if (unresolved) fs.appendFileSync(path.join(f.workspace, "Main.ets"), 'import { Missing } from "./NotThere"\n')
+    await initializeReadinessFixture(f, 34)
+    assert.equal(f.initialPreparation.semanticState === "ready", !unresolved)
+    const read = () => {
+      const rows = fs.readFileSync(path.join(f.directory, "partial-initialization.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
+      const snapshots = fs.readdirSync(f.directory).filter(name => name.startsWith("partial-observation-write-"))
+        .map(name => JSON.parse(fs.readFileSync(path.join(f.directory, name), "utf8")))
+      const latest = snapshots.sort((a, b) => b.requestId - a.requestId)[0]
+      assert.ok(latest?.ok, "the actual Worker reply must publish a complete observer snapshot")
+      assert.equal(latest.pid, f.session.transport.child.pid)
+      assert.equal(rows.filter(row => row.threadId === latest.threadId).length, latest.rows)
+      assert.equal(new Set(rows.filter(row => row.kind === "parse" && /Unused\d+\.ts$/.test(row.value)).map(row => path.basename(row.value))).size, 32)
+      return latest
+    }
+    const initial = read()
+    assert.ok(initial.appendCalls < initial.rows / 4, `observer must avoid synchronous I/O per event: ${JSON.stringify(initial)}`)
+    const text = fs.readFileSync(path.join(f.workspace, "Main.ets"), "utf8") + "\nresult"
+    f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text })
+    const completion = await f.session.request("textDocument/completion", { textDocument: { uri: f.uri("Main.ets") },
+      position: { line: text.split("\n").length - 1, character: 6 } })
+    assert.ok(completion.result?.items.some(item => item.label === "result"), JSON.stringify(completion))
+    assert.ok(read().rows > initial.rows, "incremental compiler records must be flushed before the public response")
+    assert.equal(f.events().filter(event => event.event === "semantic.worker.started").length, 1)
+  })
 
 test("partial projects retain the Program when an unchanged compiler dependency becomes resident",
   { timeout: 60_000 }, async t => {

@@ -38,6 +38,7 @@ export class ScopeModuleBindings {
   private overlay: ((file: string) => boolean) | undefined
   private sourceOrigin: ((file: string) => SourceReadOrigin | undefined) | undefined
   private readonly boundaries: ScopeSourceBoundaries
+  get inputRevision(): number { return this.lookupRevision }
   constructor(private readonly env: ScopeDependencyEnvironment, private readonly checkpoint: () => void) {
     this.boundaries = new ScopeSourceBoundaries(env.boundary, checkpoint)
   }

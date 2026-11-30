@@ -30,6 +30,15 @@ const REQUEST_CLASS = {
 
 const PRIORITY = { completion: 3, foreground: 2, interactive: 1, diagnostic: 0, global: -1 } as const
 
+/** Lower-priority automatic reads do not consume a diagnosis's one yield. */
+export function isForegroundSemanticWorkerMethod(method: SemanticWorkerMethod): boolean {
+  return PRIORITY[REQUEST_CLASS[method]] >= PRIORITY.foreground
+}
+
+export function isGlobalSemanticWorkerMethod(method: SemanticWorkerMethod): boolean {
+  return PRIORITY[REQUEST_CLASS[method]] < 0
+}
+
 export function isInteractiveSemanticWorkerMethod(method: SemanticWorkerMethod): boolean {
   return PRIORITY[REQUEST_CLASS[method]] > 0
 }

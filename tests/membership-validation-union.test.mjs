@@ -177,7 +177,7 @@ test("known regular source lookups borrow original directories but reobserve lea
       }, () => { throw Error("source input became stale") })
     })
     assert.equal(leafRealpaths, 0, "final validation borrows the original directory, never the query validity result")
-    assert.equal(leafStats, 5, "final phase still adds one native and two configuration raw observations")
+    assert.equal(leafStats, 4, "final phase borrows its completed native first side and retains the later raw configuration observation")
     assert.equal(witness.freshness(control.checkpoint, "capture")?.(), true)
     assert.equal(leafRealpaths, 1, "the next unscoped observation cannot inherit a request's directory producer")
   } finally {

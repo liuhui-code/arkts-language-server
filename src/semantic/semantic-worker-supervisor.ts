@@ -23,6 +23,9 @@ import {
   wireRequest,
 } from "./semantic-worker-command-codec.js"
 import { SemanticWorkerPendingReads } from "./semantic-worker-pending-reads.js"
+import { isForegroundSemanticWorkerMethod, isGlobalSemanticWorkerMethod } from "./semantic-request-lanes.js"
+import { deferred, requestHandle, type Deferred, type RootSemanticWorkerRequestHandle } from "./semantic-worker-command-completion.js"
+export type { RootSemanticWorkerRequestHandle } from "./semantic-worker-command-completion.js"
 import { invalidateActiveWorkerRequests } from "./semantic-worker-invalidation.js"
 import type { SemanticWorkerQueueTrace } from "./semantic-worker-queue-trace.js"
 import { findCoalescingMutation, mergeDocumentMutations, mergeWorkspaceInvalidations } from "./semantic-worker-mutation-coalescing.js"
@@ -44,13 +47,6 @@ export { SEMANTIC_WORKER_PROTOCOL_VERSION, SemanticWorkerCancelState } from "./w
 import type { RootSemanticWorkerMutationInput, RootSemanticWorkerRequestInput } from "./semantic-worker-command-input.js"
 export type { RootSemanticWorkerMutationInput, RootSemanticWorkerRequestInput } from "./semantic-worker-command-input.js"
 
-export interface RootSemanticWorkerRequestHandle {
-  readonly result: Promise<SemanticWorkerJsonValue>
-  cancel(
-    reason: SemanticWorkerTerminalCancellationState,
-  ): SemanticWorkerTerminalCancellationState
-}
-
 export interface RootSemanticWorkerEndpointHandlers {
   readonly message: (message: unknown) => void
   readonly error: (error: unknown) => void
@@ -70,12 +66,7 @@ export interface RootSemanticWorkerSupervisorOptions {
   readonly endpoint: RootSemanticWorkerEndpoint
   readonly waitForDisposeDeadline: () => Promise<void>
   readonly queueTrace?: SemanticWorkerQueueTrace
-}
-
-interface Deferred<T> {
-  readonly promise: Promise<T>
-  resolve(value: T): void
-  reject(error: unknown): void
+  readonly onForegroundDemand?: (diagnosis: SemanticWorkerRequest, owner: object) => void
 }
 
 interface MutationRecord {
@@ -93,6 +84,8 @@ interface RequestRecord {
   readonly cancelCell: SharedArrayBuffer
   readonly completion: Deferred<SemanticWorkerJsonValue>
   readonly stateGeneration: number
+  readonly demandOwner?: object
+  diagnosticYieldProtected?: true
   wire?: SemanticWorkerRequest
 }
 
@@ -107,6 +100,7 @@ export class RootSemanticWorkerSupervisor {
   readonly #endpoint: RootSemanticWorkerEndpoint
   readonly #waitForDisposeDeadline: () => Promise<void>
   readonly #queueTrace: SemanticWorkerQueueTrace | undefined
+  readonly #onForegroundDemand: RootSemanticWorkerSupervisorOptions["onForegroundDemand"]
   readonly #pendingMutations: MutationRecord[] = []
   readonly #pendingRequests = new SemanticWorkerPendingReads<RequestRecord>()
   #bypassedDiagnostic: RequestRecord | undefined
@@ -136,6 +130,7 @@ export class RootSemanticWorkerSupervisor {
     this.#endpoint = options.endpoint
     this.#waitForDisposeDeadline = options.waitForDisposeDeadline
     this.#queueTrace = options.queueTrace
+    this.#onForegroundDemand = options.onForegroundDemand
     this.#unlisten = this.#endpoint.listen({
       message: message => this.#receive(message),
       error: error => this.#fail(error, true),
@@ -230,7 +225,7 @@ export class RootSemanticWorkerSupervisor {
     return existing.completion.promise
   }
 
-  request(input: RootSemanticWorkerRequestInput): RootSemanticWorkerRequestHandle {
+  request(input: RootSemanticWorkerRequestInput, demandOwner?: object): RootSemanticWorkerRequestHandle {
     this.#assertAvailable()
     const cancelCell = createSemanticWorkerCancellationCell()
     let snapshot: RootSemanticWorkerRequestInput
@@ -255,12 +250,21 @@ export class RootSemanticWorkerSupervisor {
       cancelCell,
       completion,
       stateGeneration: this.#stateGeneration,
+      demandOwner,
     }
     if (!this.#pendingRequests.add(record)) {
       completion.reject(new SemanticWorkerSupervisorError("queue-overflow"))
       return requestHandle(completion.promise, reason => cancelSemanticWorkerRequest(cancelCell, reason))
     }
     this.#queueTrace?.enqueued(snapshot)
+    const active = this.#active
+    if (active?.kind === "request" && active.input.method === "diagnose" && !active.diagnosticYieldProtected
+      && active.wire && active.demandOwner && isForegroundSemanticWorkerMethod(snapshot.method)
+      && !this.#pendingMutations.length && !this.hasGlobalBarrier()
+      && readCancellationWithoutThrowing(active.cancelCell) === SemanticWorkerCancelState.active) {
+      try { this.#onForegroundDemand?.(active.wire, active.demandOwner) }
+      catch (error) { this.#fail(error, true) }
+    }
     this.#pump()
     return requestHandle(completion.promise, reason => this.#cancelRequest(record, reason))
   }
@@ -296,13 +300,21 @@ export class RootSemanticWorkerSupervisor {
     return this.#disposePromise
   }
 
+  hasGlobalBarrier(): boolean {
+    return this.#pendingRequests.hasGlobal() || this.#detachedReference !== undefined
+      || this.#active?.kind === "request" && isGlobalSemanticWorkerMethod(this.#active.input.method)
+  }
+
   #pump(): void {
     if (this.#active || this.#disposed) return
     const mutation = this.#pendingMutations.shift()
     if (mutation) this.#queuedMutationTextBytes -= mutation.textBytes
     const selection = mutation ? undefined : this.#pendingRequests.take(
       Boolean(this.#detachedReference), this.#bypassedDiagnostic)
-    if (selection) this.#bypassedDiagnostic = selection.bypassedDiagnostic
+    if (selection) {
+      this.#bypassedDiagnostic = selection.bypassedDiagnostic
+      if (selection.bypassedDiagnostic) selection.bypassedDiagnostic.diagnosticYieldProtected = true
+    }
     const record = mutation ?? selection?.request
     if (!record) return
     if (
@@ -653,25 +665,6 @@ export class RootSemanticWorkerSupervisor {
       record.completion.reject(new SemanticWorkerSupervisorError(response.error.code))
     }
   }
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void
-  let reject!: (error: unknown) => void
-  const promise = new Promise<T>((onResolve, onReject) => {
-    resolve = onResolve
-    reject = onReject
-  })
-  return { promise, resolve, reject }
-}
-
-function requestHandle(
-  result: Promise<SemanticWorkerJsonValue>,
-  cancel: (
-    reason: SemanticWorkerTerminalCancellationState,
-  ) => SemanticWorkerTerminalCancellationState,
-): RootSemanticWorkerRequestHandle {
-  return Object.freeze({ result, cancel })
 }
 
 function requestResponseId(message: unknown): number | undefined {

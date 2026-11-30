@@ -153,3 +153,23 @@ links the current per-feature status; focused and full verification remain disti
 |---|---|---|
 | [0051](0051-source-bound-lexical-reference-inputs.md) | Proposed; implementation verified, final check:fast 2834/2834 zero skips; independent review pending | Fixed-compiler source-bound declaration profile with target/path before/final proof; old/global namespace contract preserved for unsupported queries |
 | [0052](0052-source-bound-local-value-navigation.md) | Proposed; final59 targeted PASS, three30K sessions and Photos component verified; full gate/UI review pending | Compiler-proven local value definitions share the owned source domain; signature-sensitive and unsupported queries keep full input fences |
+| [0053](0053-source-bound-parameter-and-private-module-navigation.md) | Proposed; linear hint73/73 targeted, serial576/576 and48 observed verified; final full gate ongoing, independent review pending | Source-bound parameter/private-module definitions with a linear/cancellable definition-only cost hint; augmentation/signature counterexamples retain complete fallback |
+| [0054](0054-bounded-foreground-diagnostic-yield.md) | Proposed; linear-candidate public/lifetime and serial protocol verified; final full gate ongoing, independent review pending | Automatic diagnosis may yield once per input to foreground demand; protected retry, original compiler commit and recovery ownership remain |
+
+- [0055：同步证明消费者迁移与原始事实条目快照](0055-explicit-final-scope-fact-consumption.md) — Proposed，开发/回归中，承接0037/0045，未审阅合并。
+
+- [0056：依赖图原绑定所有者的唯一校验步骤](0056-unique-binding-validation-steps.md) — Proposed；纯拓扑步骤复用，独立final/权威围栏保留，正在验证。
+
+- [0057：SDK投影基线的显式查询观察](0057-sdk-baseline-query-observations.md) — Proposed；仅交互消费者选择复用准备/查询观察，最终/重建准入维持raw，正在验证。
+
+- [0058：后置原成员观察结清源码最终窗口](0058-later-member-source-observation-handoff.md) — Proposed、隔离实验；不重排、不提前发布，真实后置叶子和生产者成功缺一不可。
+
+- [0059：补全输入准入与全局READY认证分离](0059-completion-input-admission-and-global-readiness.md) — Proposed；用户授权实现，原完整范围/最终核验保持，验证进行中，不追认Accepted。
+
+- [0060：引用与补全共用原始输入身份投影](0060-shared-query-input-projections.md) — Proposed；用户授权实施，复用纯元数据并保留原阶段、owner与独立final，不恢复0058实验。
+
+- [0061：完整SDK补全scope与完整READY owner隔离](0061-completion-operation-scope-and-readiness-owner.md) — Proposed；模块路由及必需根预热已实施，根完整READY保留；规模计时与失败分账已记录，最终验证中。
+
+## 2026-11-30 integration candidate validation
+
+ADR0053–0057及0059–0061对应当前集成候选已完成本地最终`pnpm check:fast`2933/2933，零skip/cancel/todo；1135输入、5产物、73资产前后未变。各ADR仍为Proposed，独立审阅/平台CI状态由实际PR记录，不追认Accepted。ADR0058仅保留未采纳实验的历史文档，本轮没有将该实验实现纳入产品。合成20K补全规模对照不代替Photos/API20、Windows/Zed UI或正式耐久验收；详情与全局资格长尾仍未关闭。见[最终验证](../reports/2026-11-30-completion-admission-and-rollback.md)。

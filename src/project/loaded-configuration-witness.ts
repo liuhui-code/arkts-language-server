@@ -6,17 +6,20 @@ import fs from "node:fs"
 import path from "node:path"
 import { configurationSourcePlan, type ConfigurationSourcePlan } from "./configuration-source-plan.js"
 import { configurationSourceIdentity } from "./configuration-source-identity.js"
-import { requestConfigurationIdentity, validateRequestInput, compareRetainedConfigurationFacts, type ConfigurationInputIdentity, type ConfigurationValidationIdentity } from "./request-input-validation.js"
+import { requestConfigurationIdentity, requestQueryConfigurationIdentity, validateRequestInput, compareRetainedConfigurationFacts, type ConfigurationInputIdentity, type ConfigurationValidationIdentity } from "./request-input-validation.js"
 
 // Failure details are bounded; actual load-owned evidence is required state, not an evictable cache.
 const MAX_NAMESPACE_FAILURE_DETAILS = 4096
 
 export type ConfigurationFreshnessMode = "validate" | "capture"
+type FactEntries = readonly (readonly [string, string])[]
 
 export interface RetainedConfigurationProof {
   readonly factCount: number
   readonly facts?: readonly RetainedInputFact[]
   current(checkpoint: () => void): boolean
+  /** Explicit projection consumer only; final and out-of-request checks stay raw. */
+  observeCurrent?(checkpoint: () => void): boolean
 }
 
 export interface ConfigurationWitnessFailure {
@@ -30,6 +33,7 @@ export class LoadedConfigurationWitness {
   private readonly identities = new Map<string, string>()
   private readonly pathIdentities = new Map<string, string>()
   private readonly sourcePlans = new Map<string, ConfigurationSourcePlan | undefined>()
+  private factEntries?: { revision: number; identities: FactEntries; pathIdentities: FactEntries }
   private readonly failedSourceReads = new Set<string>()
   private revision = 0
   private resetEpoch = 0
@@ -187,6 +191,7 @@ export class LoadedConfigurationWitness {
   }
 
   reset(): void {
+    this.factEntries = undefined
     this.sourcePlans.clear()
     this.identities.clear()
     this.pathIdentities.clear()
@@ -204,6 +209,7 @@ export class LoadedConfigurationWitness {
   /** Retain unaffected original facts, never replace them with current cache-hit stamps. */
   retireNamespaces(roots: readonly string[]): boolean {
     if (this.unprovable || this.failedSourceReads.size) return false
+    this.factEntries = undefined
     const affected = (file: string) => roots.some(root => {
       const relative = path.relative(root, file)
       return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep)
@@ -229,18 +235,14 @@ export class LoadedConfigurationWitness {
     const content = read()
     const after = lookupIdentity(resolved)
     if (!before?.regularSource || !after?.regularSource) {
-      this.markUnprovable("changed-source-namespace-unproven", resolved)
+      this.rejectChangedSourceRead(resolved, "changed-source-namespace-unproven")
       return
     }
     if (content === null || before.loadGuard !== after.loadGuard) {
       // This path already owns a retained fact, so the set cannot exceed the
       // actual retained read set. Only a later authoritative read of this same source can
       // recover it; unknown configuration failures remain globally unprovable.
-      if (!this.failedSourceReads.has(resolved)) {
-        this.failedSourceReads.add(resolved)
-        this.revision += 1
-        this.reportFailure("changed-source-read-unproven", resolved)
-      }
+      this.rejectChangedSourceRead(resolved, "changed-source-read-unproven")
       return
     }
     // This is a new authoritative byte read, not a cache-hit restamp. Other
@@ -251,10 +253,21 @@ export class LoadedConfigurationWitness {
       if (facts.has(resolved) && facts.get(resolved) !== before.identity) {
         this.sourcePlans.delete(facts.get(resolved)!)
         facts.set(resolved, before.identity)
+        this.factEntries = undefined
         this.revision += 1
       }
     }
     if (this.failedSourceReads.delete(resolved)) this.revision += 1
+  }
+
+  /** Never certify failed bytes. The existing reset admission must independently
+   * prove that this original fact belongs to a recoverable source namespace;
+   * SDK, configuration and unknown owners retain their old rejecting facts. */
+  private rejectChangedSourceRead(file: string, reason: string): void {
+    if (this.failedSourceReads.has(file)) return
+    this.failedSourceReads.add(file)
+    this.revision += 1
+    this.reportFailure(reason, file)
   }
 
   /** Copy only original non-source facts; the capsule retains no compiler, resolver or witness owner. */
@@ -283,6 +296,16 @@ export class LoadedConfigurationWitness {
       }
       boundary()
       return true
+    }, observeCurrent: (boundary: () => void): boolean => {
+      boundary()
+      if (!valid) return false
+      for (const fact of facts) {
+        boundary()
+        if (requestQueryConfigurationIdentity(fact.filePath, fact.directoryOnly, fact.identity,
+          () => lookupIdentity(fact.filePath, fact.directoryOnly))?.identity !== fact.identity) return false
+      }
+      boundary()
+      return true
     } })
   }
 
@@ -298,16 +321,21 @@ export class LoadedConfigurationWitness {
       // Validate ALL current facts, including additions, and fence this scan.
       const revision = this.revision
       const factsCurrent = compareRetainedConfigurationFacts(this, resetEpoch, revision, () => {
-        const identities = [...this.identities]
-        const pathIdentities = [...this.pathIdentities]
-        const stale = [...this.namespaceFailures]
+        // Declared load facts are producer-owned data, never a cached freshness
+        // answer. Append/update revisions replace this view; every scan below
+        // still observes current physical inputs and fences its original version.
+        if (this.factEntries?.revision !== revision) this.factEntries = {
+          revision, identities: [...this.identities], pathIdentities: [...this.pathIdentities],
+        }
+        const { identities, pathIdentities } = this.factEntries
+        let stale: string[] | undefined = this.namespaceFailures.size ? [...this.namespaceFailures] : undefined
         for (const [filePath, identity] of identities) {
           checkpoint()
           const current = requestConfigurationIdentity(filePath, false, identity, () =>
             configurationSourceIdentity(filePath, () => lookupIdentity(filePath), checkpoint, this.sourcePlan(identity)))
           if (current?.identity !== identity) {
             if (!this.canRecoverNamespace(`0\0${filePath}`, current)) return false
-            stale.push(filePath)
+            ;(stale ??= []).push(filePath)
           }
         }
         for (const [filePath, identity] of pathIdentities) {
@@ -316,11 +344,11 @@ export class LoadedConfigurationWitness {
             configurationSourceIdentity(filePath, () => lookupIdentity(filePath, true), checkpoint, this.sourcePlan(identity)))
           if (current?.identity !== identity) {
             if (!this.canRecoverNamespace(`1\0${filePath}`, current)) return false
-            stale.push(filePath)
+            ;(stale ??= []).push(filePath)
           }
         }
         checkpoint()
-        if (stale.length) {
+        if (stale?.length) {
           // All non-source facts passed. Never turn an unknown SDK/configuration
           // change into permission to replace its original proof.
           if (this.ownerCurrent() && this.resetEpoch === resetEpoch && this.revision === revision
