@@ -22,10 +22,11 @@ import { sameResolvedPath } from "../../project/path-identity.js"
 
 const programIds = new WeakMap<ts.Program, string>()
 const MISSING_INPUT_DIAGNOSTICS = new Set([2307, 2318, 2688, 2792, 6053, 5083])
+export type ReadinessMode = boolean | "query" | "query-prepare" | "query-inputs"
 
 type TraceFields = Readonly<Record<string, string | number | boolean | null | undefined>>
 export type ReadinessSourceVisitor = (digest: (filePath: string) => string | undefined,
-  report: SemanticReadinessReport) => NonNullable<SemanticReadinessReport["sourceNamespace"]>
+  report: SemanticReadinessReport) => Omit<NonNullable<SemanticReadinessReport["sourceNamespace"]>, "programInputs">
 export type ReadinessTrace = (event: string, fields: TraceFields) => void
 
 interface ReadinessPreparation {
@@ -57,20 +58,21 @@ export class OfficialReadinessState {
   private observation: OfficialReadinessObservation | SemanticReadinessReport | undefined
   private queryRefreshEnabled = false
   private programPrepared = false
+  private queryProof: TypeScriptResidentReferenceState | undefined
 
   constructor(private readonly onPreparedProof?: (proof: TypeScriptResidentReferenceState | undefined) => void) {}
 
   get refreshRequested(): boolean { return this.queryRefreshEnabled }
   get hasPreparedProgram(): boolean { return this.programPrepared }
+  /** Program preparation and global report certification have different lifetimes. */
   get preparedGeneration(): number | undefined {
-    return this.observation && "proof" in this.observation
-      ? this.observation.report.inputIdentity?.engineGeneration : undefined
+    return this.queryProof?.observedPreparationGeneration
   }
 
   /** Matching Host generations do not restore a rejected Program observation. */
   hasRefreshIntent(generation: number, onlyStale = false): boolean {
     return this.queryRefreshEnabled && (!onlyStale || this.preparedGeneration !== generation
-      || !this.observation || !("proof" in this.observation) || !this.observation.proof.hasObservedProgram)
+      || !this.queryProof?.hasObservedProgram)
   }
 
   /** Transfers intent only; replacement owners still have no prepared observation. */
@@ -80,6 +82,7 @@ export class OfficialReadinessState {
     this.observation = undefined
     this.queryRefreshEnabled = false
     this.programPrepared = false
+    this.queryProof = undefined
     this.onPreparedProof?.(undefined)
   }
 
@@ -89,7 +92,10 @@ export class OfficialReadinessState {
     this.observation = prepareOfficialReadiness({ ...input, onProgramPrepared: () => { observed = true } })
     this.programPrepared = observed
     this.queryRefreshEnabled = "proof" in this.observation
-    if ("proof" in this.observation) this.onPreparedProof?.(this.observation.proof)
+    if ("proof" in this.observation) {
+      this.queryProof = this.observation.proof
+      this.onPreparedProof?.(this.observation.proof)
+    }
     return "proof" in this.observation ? this.observation.report : this.observation
   }
 
@@ -98,18 +104,31 @@ export class OfficialReadinessState {
       prepared ? { ...input.workspace, resetTypeEngine: false } : input.workspace, input.generation, input.roots)
   }
 
-  status(input: ReadinessPreparation, mode: boolean | "query" | "query-prepare", sourceNamespace?: ReadinessSourceVisitor): SemanticReadinessReport {
+  status(input: ReadinessPreparation, mode: ReadinessMode, sourceNamespace?: ReadinessSourceVisitor): SemanticReadinessReport {
     const report = this.report(input, mode)
     if (!sourceNamespace) return report
     const observation = this.observation && "proof" in this.observation ? this.observation : undefined
     const workspace = { ...input.workspace, resetTypeEngine: false }
-    const program = report.semanticState === "ready" ? observation?.proof.admit(workspace, input.generation, input.roots) : undefined
-    const namespace = sourceNamespace(file => program && observation?.proof.diskSourceDigest(program, file), report)
-    if (program && observation?.proof.admit(workspace, input.generation, input.roots) !== program) throw new SemanticInputUnavailableError()
-    return { ...report, sourceNamespace: namespace }
+    const candidate = report.semanticState === "ready" ? observation?.proof : this.queryProof
+    const admission = candidate?.captureNamespaceAdmission(report.semanticState === "ready" ? workspace : input.workspace,
+      input.generation, input.roots)
+    const proof = report.semanticState === "ready" ? candidate : admission ? candidate : undefined
+    const program = admission?.()
+    // Actual refusal is terminal, not permission to rebase a namespace from newer bytes.
+    if (proof && !program) throw new SemanticInputUnavailableError()
+    const namespace = sourceNamespace(file => program && proof?.diskSourceDigest(program, file), report)
+    if (program && admission?.() !== program) throw new SemanticInputUnavailableError()
+    const membership = workspace.projectMembership
+    // Input provenance authorizes no result on its own: the parent still needs
+    // the exact query completeness receipt and independent before/after fences.
+    const programInputs = program && proof === this.queryProof && report.semanticState !== "ready"
+      && membership?.status === "complete" && namespace.diskSha256 && namespace.overlayOnly === false && namespace.resolutionIdentity
+      ? { schemaVersion: 1 as const, engineGeneration: input.generation, membershipRevision: membership.revision } : undefined
+    return { ...report, sourceNamespace: programInputs ? { ...namespace, programInputs } : namespace }
   }
 
-  private report(input: ReadinessPreparation, mode: boolean | "query" | "query-prepare"): SemanticReadinessReport {
+  private report(input: ReadinessPreparation, mode: ReadinessMode): SemanticReadinessReport {
+    if (mode === "query-inputs") return this.queryInputs(input)
     if (mode === true) return this.prepare(input)
     if (mode === "query-prepare") return this.prepareQuery(input)
     if (mode === "query") {
@@ -135,13 +154,37 @@ export class OfficialReadinessState {
     this.queryRefreshEnabled = true
     return refreshed
   }
+
+  /** Same Program input/final obligations, without issuing a global READY report. */
+  private queryInputs(input: ReadinessPreparation): SemanticReadinessReport {
+    const applied = { ...input, workspace: { ...input.workspace, resetTypeEngine: false } }
+    const report = this.current(applied, true)
+    if (!this.queryRefreshEnabled || report.semanticState === "ready") return report
+    // Release the obsolete global Program proof; only the current query proof is retained.
+    if (this.observation && "proof" in this.observation) this.observation = report
+    if (applied.workspace.projectMembership?.status !== "complete"
+      || !sdkReadinessCoverage(input.sdk, input.sdkAmbientProfile, input.sdkRoots)) return report
+    const token = input.cancellation
+    const checkpoint = () => { if (token?.isCancellationRequested()) throw new ts.OperationCanceledException() }
+    checkpoint()
+    const program = input.service.getProgram()
+    const { proof, admittedProgram } = observePreparedInputs(applied, program, checkpoint, this.queryProof, true)
+    if (!program || admittedProgram !== program) {
+      this.queryProof = undefined
+      this.onPreparedProof?.(undefined)
+      return semanticUnprepared(report.rootUri, "current-program-inputs-unproven")
+    }
+    this.queryProof = proof
+    this.onPreparedProof?.(proof)
+    return report
+  }
 }
 
 /** Normalize the owner's loaded scope in one place; optional source borrowing
  * remains inside the existing leased module query and its independent final union. */
 export function queryOfficialReadiness(state: OfficialReadinessState, input: ReadinessPreparation,
   membership: { status: ProjectMembershipSnapshot["status"] | "none"; revision: number; paths: ReadonlySet<string> },
-  mode: boolean | "query" | "query-prepare", sourceNamespace?: ReadinessSourceVisitor): SemanticReadinessReport {
+  mode: ReadinessMode, sourceNamespace?: ReadinessSourceVisitor): SemanticReadinessReport {
   const prepared = { ...input, workspace: withLoadedReadinessMembership(input.workspace,
     membership.status, membership.revision, membership.paths) }
   return sourceNamespace ? withRequestInputValidation(() => state.status(prepared, mode, sourceNamespace),
@@ -168,8 +211,9 @@ export function prepareOfficialReadiness(input: ReadinessPreparation): OfficialR
   const unavailable = (reason: string, diagnostic?: ts.Diagnostic): SemanticReadinessReport => ({
     ...semanticUnprepared(rootUri, reason), unavailableInput: diagnosticInput(diagnostic),
   })
+  const hostCancellation = input.cancellation
   const checkpoint = () => {
-    if (input.cancellation?.isCancellationRequested()) throw new ts.OperationCanceledException()
+    if (hostCancellation?.isCancellationRequested()) throw new ts.OperationCanceledException()
   }
   const cancellation: ts.CancellationToken | undefined = input.cancellation ? {
     isCancellationRequested: () => input.cancellation!.isCancellationRequested(),
@@ -227,7 +271,7 @@ export function prepareOfficialReadiness(input: ReadinessPreparation): OfficialR
         : unavailable("dependency-inputs-incomplete", missing)
     }
   }
-  const proof = observePreparedInputs(input, program, checkpoint)
+  const { proof } = observePreparedInputs(input, program, checkpoint)
   if (proof.admit({ ...workspace, resetTypeEngine: false }, input.generation, input.roots) !== program) {
     return unavailable("current-program-inputs-unproven")
   }
@@ -276,15 +320,18 @@ function missingSdkSpecifier(diagnostic: ts.Diagnostic, sdk: ProjectSdkSelection
   return specifier && isHarmonySdkModuleSpecifier(specifier, sdk) ? specifier : undefined
 }
 
-function observePreparedInputs(input: ReadinessPreparation, program: ts.Program, checkpoint: () => void) {
-  const proof = new TypeScriptResidentReferenceState(input.sdkRoots, input.readSourceFile, checkpoint, () => {
-    const compiler = input.witness?.freshness(checkpoint, "capture")
-    const packages = input.resolver.configurationFreshness(input.workspace.rootPath, checkpoint, "capture")
+function observePreparedInputs(input: ReadinessPreparation, program: ts.Program | undefined, checkpoint: () => void,
+  existing?: TypeScriptResidentReferenceState, admit = false) {
+  const { sdkRoots, readSourceFile, witness, resolver, residentProofOwner, workspace: { rootPath } } = input
+  const proof = existing ?? new TypeScriptResidentReferenceState(sdkRoots, readSourceFile, checkpoint, () => {
+    const compiler = witness?.freshness(checkpoint, "capture")
+    const packages = resolver.configurationFreshness(rootPath, checkpoint, "capture")
     return compiler && packages ? () => compiler() && packages() : undefined
-  }, undefined, input.residentProofOwner)
+  }, undefined, residentProofOwner)
+  if (admit) return { proof, admittedProgram: proof.prepareAndAdmit(input.workspace, input.generation, input.roots, program) }
   proof.prepare(input.workspace, input.generation, input.roots)
-  proof.observe(program)
-  return proof
+  if (!proof.hasObservedProgram) proof.observe(program)
+  return { proof, admittedProgram: undefined }
 }
 
 /** Observe actual dependency checking, never position/symbol answer prequeries. */

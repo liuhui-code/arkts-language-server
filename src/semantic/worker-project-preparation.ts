@@ -18,7 +18,7 @@ export class WorkerProjectPreparation {
   private readonly prepared = new Map<string, { readonly generation: WeakRef<object>; readonly configuration: number }>()
   private configuration = 0
   private readonly completedRoots = new Set<string>()
-  private readonly scopeRoots = new Set<string>()
+  private readonly restorableRoots = new Set<string>()
 
   constructor(private readonly port: PreparationPort) {}
 
@@ -75,13 +75,17 @@ export class WorkerProjectPreparation {
     checkpoint(signal)
     if (method !== "semanticReadiness") await waitForTask(this.port.admitRecovery?.(method !== "diagnose"), signal)
     if (method !== "semanticReadiness") await this.wait(rootUri, signal)
+    checkpoint(signal)
     const value = await this.port.request(rootUri, { method, uri, expectedDocumentVersion, args,
       ...(diskSource ? { diskSource } : {}) } as RootSemanticWorkerRequestInput, signal)
     if (method === "semanticReadiness" && "prepare" in args && args.prepare === true) {
       this.completedRoots.add(rootUri)
       const report = value as unknown as SemanticReadinessReport
-      if (report.semanticState === "partial" && report.unavailableReasons.includes("sdk-inputs-incomplete")) this.scopeRoots.add(rootUri)
-      else this.scopeRoots.delete(rootUri)
+      // Operation metadata is independent of SDK completeness. Reconstruct the
+      // prepared domain after replacement for both READY and SDK-partial roots.
+      if (report.semanticState === "ready" || report.semanticState === "partial"
+        && report.unavailableReasons.includes("sdk-inputs-incomplete")) this.restorableRoots.add(rootUri)
+      else this.restorableRoots.delete(rootUri)
     }
     if (method !== "semanticReadiness" || ("prepare" in args && args.prepare === true)) this.port.queriedRoots.add(rootUri)
     return value
@@ -89,7 +93,7 @@ export class WorkerProjectPreparation {
 
   private async wait(rootUri: string, signal?: AbortSignal): Promise<void> {
     await waitForTask(this.initializations.get(rootUri), signal)
-    if (!this.port.generation || !this.scopeRoots.has(rootUri)) return
+    if (!this.port.generation || !this.restorableRoots.has(rootUri)) return
     const current = await this.port.generation(rootUri, signal), receipt = this.prepared.get(rootUri)
     if (receipt?.configuration === this.configuration && receipt.generation.deref() === current) return
     // A receipt belongs to a real supervisor/configuration, never a thread number.

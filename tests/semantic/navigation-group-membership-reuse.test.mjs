@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
+import { completeLogEvents } from "../support/complete-log-events.mjs"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
@@ -368,19 +369,30 @@ for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen 
   { timeout: 30_000 }, async t => {
     const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}`,
-      ARKTS_TEST_UNOWNED_OVERLAY_STATE: owned ? "0" : "1" })
+      ARKTS_TEST_UNOWNED_OVERLAY_STATE: owned ? "0" : "1",
+      ARKTS_TEST_DELAY_SCOPE_OBSERVATION: owned ? "0" : "1" })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `export const value${i} = ${i}\n`)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
+    let queryCount = 0
     const query = async () => {
+      const expected = ++queryCount
       const response = await f.session.request("textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
-      return fs.readFileSync(path.join(f.directory, "directory-resolution-count.jsonl"), "utf8")
-        .trim().split("\n").map(JSON.parse).filter(row => row.method === "typeDefinitions").at(-1)
+      const file = path.join(f.directory, "directory-resolution-count.jsonl"), deadline = performance.now() + 5000
+      // The public response precedes the observer's finally; join this query's
+      // complete record instead of accidentally reading the previous query.
+      while (true) {
+        const rows = fs.existsSync(file) ? completeLogEvents(file).filter(row => row.method === "typeDefinitions") : []
+        assert.ok(rows.length <= expected, "one observed semantic job per exact public query")
+        if (rows.length === expected) return rows[expected - 1]
+        assert.ok(performance.now() < deadline, "the current query must publish its own complete observation")
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
     }
     await query()
     const uri = f.uri(`${folder}/Unused350.ts`), original = fs.readFileSync(path.join(sourceRoot, "Unused350.ts"), "utf8")

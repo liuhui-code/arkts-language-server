@@ -151,6 +151,21 @@ test("a burst of distinct navigation requests releases cancelled waiting work an
     assertSingleTerminals(f, ids)
   })
 
+test("cancellation after a completed navigation cannot revoke its terminal or the next query",
+  { timeout: 30000 }, async t => {
+  const f = await queuedFixture(t)
+  const start = f.events().length
+  send(f, 10, "textDocument/definition", position)
+  assert.deepEqual((await f.session.transport.response(10, 10000)).result, expected(f))
+  f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 10 } })
+  send(f, 11, "textDocument/definition", position)
+  assert.deepEqual((await f.session.transport.response(11, 10000)).result, expected(f))
+  assert.equal(f.events().slice(start).filter(e => e.event === "semantic.queue.worker.dispatch.started"
+    && e.method === "define").length, 2)
+  assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
+  assertSingleTerminals(f, [10, 11])
+})
+
 test("one semantic read shares duplicate configuration observations and keeps a fresh final validation",
   { timeout: 30_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
@@ -223,7 +238,8 @@ function send(f, id, method, cursor, uri = f.uri("Main.ets")) {
 async function queuedFixture(t, disk = false, source) {
   const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
     ARKTS_SEMANTIC_QUEUE_TRACE: "1", ARKTS_TEST_WORKER_DIAGNOSE_HOLD_URI_SUFFIX: "/Held.ets",
-    ARKTS_TEST_WORKER_DIAGNOSE_HOLD_MS: "1600", ARKTS_TEST_WORKER_DIAGNOSE_HOLD_COOPERATIVE: "1" })
+    ARKTS_TEST_WORKER_DIAGNOSE_HOLD_MS: "1600", ARKTS_TEST_WORKER_DIAGNOSE_HOLD_COOPERATIVE: "1",
+    NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/diagnostic-yield-control.cjs"))}` })
   fs.writeFileSync(path.join(f.workspace, "Held.ets"), 'const wrong: number = "bad"\n')
   if (source) { f.sources["Main.ets"] = source; fs.writeFileSync(path.join(f.workspace, "Main.ets"), source) }
   await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
@@ -235,6 +251,15 @@ async function queuedFixture(t, disk = false, source) {
   }
   f.session.openDocument({ uri: f.uri("Held.ets"), version: 1, text: 'const wrong: number = "bad"\n' })
   await until(() => f.events().some(e => e.event === "semantic.test.diagnose.hold.start"))
+  // Automatic diagnostics may now yield. Establish its protected same-input
+  // retry before testing queued navigation; do not race a newly unblocked read.
+  const hover = await f.session.request("textDocument/hover", {
+    textDocument: { uri: f.uri("Held.ets") }, position: { line: 0, character: 7 },
+  })
+  assert.equal(hover.error, undefined, JSON.stringify(hover))
+  assert.ok(hover.result)
+  await until(() => f.events().filter(e => e.event === "semantic.test.diagnose.hold.start").length === 2)
+  assert.equal(f.events().filter(e => e.event === "diagnostics.foreground.yield").length, 1)
   return f
 }
 

@@ -19,6 +19,7 @@ export function referenceNamespaceKey(query: SemanticReferencesQuery, report: Se
   const ns = report.sourceNamespace
   const admissible = report.semanticState === "ready" || report.semanticState === "partial"
     && report.unavailableReasons.length === 1 && report.unavailableReasons[0] === "sdk-inputs-incomplete"
+    || ns?.programInputs?.schemaVersion === 1
   return !query.signal?.aborted && report.rootUri === root && admissible && ns?.diskSha256 && !ns.overlayOnly && ns.resolutionIdentity
     ? `${ns.resolutionIdentity}:${ns.sha256}:${ns.diskSha256}` : undefined
 }

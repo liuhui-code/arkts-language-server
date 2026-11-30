@@ -6,19 +6,19 @@ import { withSynchronousInputPreparation } from "../project/request-input-valida
 import { toPublicRange } from "./legacy-result-mappers.js"
 
 interface NavigationPreparation {
-  readonly engine: Pick<SemanticTypeQueryContext, "define" | "typeDefinitions">
+  readonly engine: Pick<SemanticTypeQueryContext, "define" | "typeDefinitions" | "implementations">
   readonly position: SemanticDocumentPosition
 }
 
 /** Preparation shares observations, while the existing engine lease owns the fresh final fence. */
-export function runNavigationQuery(method: "define" | "typeDefinitions", query: SemanticQuery, ports: {
+export function runNavigationQuery(method: "define" | "typeDefinitions" | "implementations", query: SemanticQuery, ports: {
   sync(): void
   prepare(scope: boolean | "definition-fallback"): NavigationPreparation
 }): VersionedSemanticResult<SemanticDefinition[]> {
   return withSynchronousInputPreparation(() => {
     checkpoint(query.signal)
     ports.sync()
-    const prepared = ports.prepare(false)
+    const prepared = ports.prepare(method === "implementations")
     let definitions = prepared.engine[method](prepared.position)
     if (method === "define" && definitions.length === 0) {
       checkpoint(query.signal)

@@ -82,13 +82,13 @@ export function queryWorkspaceReadiness(coordinator: SemanticCoordinator<Workspa
 /** Certification remains inside the caller's query lease and response interval. */
 export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
   workspace: SemanticWorkspaceView, run: (entry: WorkspaceEngineEntry) => Result,
-  certifyReadiness: boolean, trace?: ReadinessTrace, checkpoint: () => void = () => {}, access?: ProjectFileAccessPort,
+  certifyReadiness: boolean | "query-inputs", trace?: ReadinessTrace, checkpoint: () => void = () => {}, access?: ProjectFileAccessPort,
   allowFullScopeFallback = true): Result {
   const execute = (view: SemanticWorkspaceView): Result => withOperationScope(view, () => {
     const result = run(entry)
-    if (certifyReadiness) certifyPreparedQuery(entry, view, trace)
+    if (certifyReadiness) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
     assertCurrentWorkspaceSources(view, checkpoint, access)
-    entry.engine.assertCurrentInputs(checkpoint)
+    entry.engine.assertResultInputs(result, checkpoint)
     assertCurrentOperationScope(view, entry.engine.projectSyntaxProfile().options)
     if (view[WORKSPACE_MEMBERSHIP_PROOF]?.() === false) throw new SemanticInputUnavailableError()
     return result
@@ -107,9 +107,10 @@ export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
 }
 
 /** Includes readiness input construction, afterQuery and final current-proof admission. */
-function certifyPreparedQuery(entry: WorkspaceEngineEntry, workspace: SemanticWorkspaceView, trace?: ReadinessTrace): void {
+function certifyPreparedQuery(entry: WorkspaceEngineEntry, workspace: SemanticWorkspaceView, trace?: ReadinessTrace,
+  mode: "query" | "query-inputs" = "query"): void {
   if (process.env.ARKTS_SEMANTIC_QUEUE_TRACE !== "1" || !trace) {
-    assertCertifiedInputs(entry.engine.semanticReadiness(workspace, "query", trace))
+    assertCertifiedInputs(entry.engine.semanticReadiness(workspace, mode, trace))
     return
   }
   const startedMonotonicMs = performance.now()
@@ -119,7 +120,7 @@ function certifyPreparedQuery(entry: WorkspaceEngineEntry, workspace: SemanticWo
     try { trace(event, fields) } catch { /* Unavailable observation cannot alter the real query. */ }
   }
   try {
-    queryScopeReport = entry.engine.semanticReadiness(workspace, "query", record)
+    queryScopeReport = entry.engine.semanticReadiness(workspace, mode, record)
     assertCertifiedInputs(queryScopeReport)
     outcome = "complete"
   } finally {
@@ -127,7 +128,8 @@ function certifyPreparedQuery(entry: WorkspaceEngineEntry, workspace: SemanticWo
     record("semantic.readiness.query.certification.complete", {
       rootUri: pathToFileURL(workspace.rootPath).href, uri: pathToFileURL(workspace.state.path).href,
       documentVersion: workspace.state.documentVersion, contentRevision: workspace.contentRevision,
-      typeGeneration: workspace.state.typeGeneration, outcome, queryScopeSemanticState: queryScopeReport?.semanticState,
+      typeGeneration: workspace.state.typeGeneration, outcome, readinessPurpose: mode,
+      queryScopeSemanticState: queryScopeReport?.semanticState,
       queryScopeMembershipRevision: queryScopeReport?.inputIdentity?.membershipRevision,
       queryScopeProjectSources: queryScopeReport?.coverage?.projectSources,
       startedMonotonicMs, finishedMonotonicMs,

@@ -3,7 +3,7 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
   const directory = path.dirname(process.env.ARKTS_LSP_LOG_DIR), root = path.join(directory, "workspace")
   if (!path.basename(directory).startsWith("arkts-semantic-ready-")) throw Error("private fixture required")
   const physicalRoot = fs.realpathSync.native(root)
-  let influenceBuilds = 0, cumulativeGraphRebuilds = 0, graphRebuilds = 0, graphTraversals = 0, leafStats = 0, leafStatsByPhase = {}, count = 0, sourceReads = 0, firstRead, firstResolution, callers = {}, statCallers = {}
+  let influenceBuilds = 0, cumulativeGraphRebuilds = 0, graphRebuilds = 0, graphTraversals = 0, graphStepWalksByPhase = {}, leafStats = 0, leafStatsByPhase = {}, count = 0, sourceReads = 0, firstRead, firstResolution, callers = {}, statCallers = {}
   const isNoise = file => typeof file === "string" && (file.startsWith(root + path.sep)
     || file.startsWith(physicalRoot + path.sep)) && /Unused\d+\.ts$/.test(file)
   let membershipEnumerations = 0, roleTokenLookups = 0
@@ -67,11 +67,19 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
   globalThis.__scopeGraphRebuild = () => { graphRebuilds++; cumulativeGraphRebuilds++ }
   globalThis.__scopeInfluenceBuild = () => { influenceBuilds++ }
   globalThis.__scopeGraphTraversal = () => { graphTraversals++ }
+  globalThis.__scopeGraphStepWalk = () => {
+    const phase = globalThis.__scopeLeafPhase?.() ?? "outside"
+    graphStepWalksByPhase[phase] = (graphStepWalksByPhase[phase] ?? 0) + 1
+  }
+  let typeDefinitionObservations = 0
   globalThis.__directoryResolutionCount = async (request, run) => {
-    membershipEnumerations = 0; roleTokenLookups = 0; finalFactOwners = new WeakMap(); duplicateFinalConfigurationComparisons = 0; membershipRawPassesByPhase = {}; identityFormats = 0; identityParses = 0; stampArrayComparisons = 0; groupNormalizations = 0; groupDiscoveries = 0; roleCatalogChanges = 0; roleParses = 0; overlayValidationLookups = 0; influenceBuilds = 0; graphRebuilds = 0; graphTraversals = 0; leafStats = 0; leafStatsByPhase = {}; count = 0; sourceReads = 0; firstRead = undefined; firstResolution = undefined; callers = {}; statCallers = {}
+    membershipEnumerations = 0; roleTokenLookups = 0; finalFactOwners = new WeakMap(); duplicateFinalConfigurationComparisons = 0; membershipRawPassesByPhase = {}; identityFormats = 0; identityParses = 0; stampArrayComparisons = 0; groupNormalizations = 0; groupDiscoveries = 0; roleCatalogChanges = 0; roleParses = 0; overlayValidationLookups = 0; influenceBuilds = 0; graphRebuilds = 0; graphTraversals = 0; graphStepWalksByPhase = {}; leafStats = 0; leafStatsByPhase = {}; count = 0; sourceReads = 0; firstRead = undefined; firstResolution = undefined; callers = {}; statCallers = {}
     try { return await run() }
-    finally { fs.appendFileSync(path.join(directory, "directory-resolution-count.jsonl"),
-      JSON.stringify({ method: request.method, id: request.id, membershipEnumerations, roleTokenLookups, identityFormats, identityParses, stampArrayComparisons, groupNormalizations, groupDiscoveries, roleCatalogChanges, roleParses, overlayValidationLookups, graphRebuilds, cumulativeGraphRebuilds, influenceBuilds, graphTraversals, count, sourceReads, leafStats, leafStatsByPhase, duplicateFinalConfigurationComparisons, membershipRawPassesByPhase, firstRead, firstResolution, callers, statCallers }) + "\n") }
+    finally {
+      if (process.env.ARKTS_TEST_DELAY_SCOPE_OBSERVATION === "1" && request.method === "typeDefinitions"
+        && ++typeDefinitionObservations === 3) await new Promise(resolve => setTimeout(resolve, 80))
+      fs.appendFileSync(path.join(directory, "directory-resolution-count.jsonl"),
+      JSON.stringify({ method: request.method, id: request.id, membershipEnumerations, roleTokenLookups, identityFormats, identityParses, stampArrayComparisons, groupNormalizations, groupDiscoveries, roleCatalogChanges, roleParses, overlayValidationLookups, graphRebuilds, cumulativeGraphRebuilds, influenceBuilds, graphTraversals, graphStepWalksByPhase, count, sourceReads, leafStats, leafStatsByPhase, duplicateFinalConfigurationComparisons, membershipRawPassesByPhase, firstRead, firstResolution, callers, statCallers }) + "\n") }
   }
   const compile = Module.prototype._compile
   Module.prototype._compile = function(source, file) {
@@ -148,6 +156,10 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
         ScopeDependencyGraph.prototype.effects = function(...args) { globalThis.__scopeInfluenceBuild(); return Reflect.apply(effects, this, args) };
         const begin = ScopeModuleBindings.prototype.begin;
         ScopeModuleBindings.prototype.begin = function(...args) { globalThis.__scopeGraphRebuild(); return Reflect.apply(begin, this, args) };
+        const steps = ScopeDependencyGraph.prototype.validationSteps;
+        if (steps) ScopeDependencyGraph.prototype.validationSteps = function(...args) {
+          globalThis.__scopeGraphStepWalk(); return Reflect.apply(steps, this, args);
+        };
         const current = ScopeDependencyGraph.prototype.currentNodes;
         ScopeDependencyGraph.prototype.currentNodes = function(...args) {
           const nodes = this.nodes, original = Object.getOwnPropertyDescriptor(nodes, "values"), values = nodes.values;

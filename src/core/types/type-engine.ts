@@ -70,10 +70,10 @@ export class SemanticTypeEngineRegistry {
   private memoryLevel: SemanticMemoryLevel = "level0"
   private referencePressureEpoch = 0
 
-  async referenceAnchor(
+  prepareReferenceAnchor(
     workspace: SemanticWorkspaceView,
     position: SemanticDocumentPosition,
-  ): Promise<readonly SemanticDefinitionCandidate[]> {
+  ): () => Promise<readonly SemanticDefinitionCandidate[]> {
     const resident = this.withResidentReferenceContext(workspace, engine => (
       engine.residentDefinition(workspace, position)
     ))
@@ -82,13 +82,14 @@ export class SemanticTypeEngineRegistry {
         verifierIsolation: "resident-program", definitions: 1,
         anchorWorkerStarts: 0, anchorProgramBuilds: 0,
       })
-      return resident
+      return () => Promise.resolve(resident)
     }
     if (retainedReferenceOwnerAllowed(this.options, this.memoryLevel)
       && this.coordinator.peek(path.resolve(workspace.rootPath))?.engine.hasPreparedCompilerState()) {
-      return this.prepare(workspace).define(position, true)
+      const result = this.prepare(workspace).define(position, true)
+      return () => Promise.resolve(result)
     }
-    return resolveReferenceAnchorFallback(workspace, position, () => this.referenceWorkerOptions(), {
+    return () => resolveReferenceAnchorFallback(workspace, position, () => this.referenceWorkerOptions(), {
       fileAccess: this.projectFileAccess, trace: this.options.onReferenceTrace,
       memo: () => this.canReuseAnchor() ? this.coordinator.peek(path.resolve(workspace.rootPath))?.anchorMemo : undefined,
       pressure: this.options.references?.l01PressureAdmission ? () => {
@@ -181,7 +182,7 @@ export class SemanticTypeEngineRegistry {
   hasSemanticGroups(rootPath: string | undefined): boolean {
     return rootPath !== undefined && this.groups.available({ rootPath })
   }
-  hasOperationScopes(root: string | undefined): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root)) }
+  hasOperationScopes(root: string | undefined, source?: string): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root), source) }
   prepareInteractive(workspace: SemanticWorkspaceView,
     membership: () => NonNullable<SemanticWorkspaceView["projectMembership"]>, interactive = true): SemanticTypeQueryContext {
     const group = this.groups.available(workspace) ? this.groups.select(workspace, membership()) : undefined
@@ -190,10 +191,10 @@ export class SemanticTypeEngineRegistry {
   }
   prepareInitialGroups(workspace: SemanticWorkspaceView): void {
     prepareInitialSemanticContexts(workspace, this.groups, this.options.maxResidentContexts ?? Number.POSITIVE_INFINITY,
-      this.coordinator, (view, id) => { this.prepare(view, id) })
+      this.coordinator, (view, id) => { this.prepare(view, id) }, id => this.sourceResets.allowsConfigurationReload(this.coordinator.peek(id)))
   }
   prepare(workspace: SemanticWorkspaceView, contextId = this.groups.root(workspace), promoteRecency = true): SemanticTypeQueryContext {
-    workspace = this.groups.decorate(workspace)
+    workspace = this.groups.decorate(workspace, contextId)
     const rootPath = contextId
     const prepared = prepareContextEntry(workspace, contextId, promoteRecency, {
       resolver: this.packageResolver, coordinator: this.coordinator, admissions: this.sourceResets, access: this.projectFileAccess,
@@ -207,7 +208,7 @@ export class SemanticTypeEngineRegistry {
     const scope = updateWorkspaceEngineEntry(activeEntry, workspace, ++this.accessClock)
     const sourceContent = workspace.documents.find(document => document.path === workspace.state.path)?.content
     lease.release()
-    const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness = semanticWork, allowFullScopeFallback = true): Result => (
+    const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness: boolean | "query-inputs" = semanticWork, allowFullScopeFallback = true): Result => (
       runWithSemanticLease(this.coordinator, rootPath, current => runPreparedSemanticQuery(current, workspace, run, certifyReadiness,
         this.options.references?.trace || process.env.ARKTS_SEMANTIC_QUEUE_TRACE === "1" ? this.options.onReferenceTrace : undefined, referenceCheckpoint(this.options.hostCancellationToken), this.projectFileAccess, allowFullScopeFallback), semanticWork && this.options.references?.l01RearmTrim === true,
         semanticWork && this.options.references?.l03CostAwareEviction === true, promoteRecency)
@@ -235,7 +236,7 @@ export class SemanticTypeEngineRegistry {
           })
         }
         return completion
-      }),
+      }, true, "query-inputs"),
       trimCompletion: (traceContext) => withLease((current) => {
         current.engine.trim()
         if (this.options.references?.trace) {
@@ -260,7 +261,7 @@ export class SemanticTypeEngineRegistry {
               })
             }
             return completion
-      }),
+      }, true, "query-inputs"),
       define: (position, requireCurrentProgram) => withLease(current => {
         const { result: definitions, timing } = traceCompilerQuery(
           () => current.engine.define(position, requireCurrentProgram ? workspace : undefined), this.options.references?.trace === true)
@@ -372,13 +373,14 @@ export class SemanticTypeEngineRegistry {
       this.options.refreshMemoryPressure?.()
     }
     const indexedRoute = this.options.references?.strategy !== "legacy" && !forceLegacy
+    const tryGenericResident = position.queryProofPurpose !== "query-cache"
     const pressureAdmission = this.memoryLevel === "level3" && this.options.references?.l01PressureAdmission === true
     const pressureFallback = !indexedRoute && pressureAdmission
-    if (this.referenceSearch && indexedRoute) {
+    if (this.referenceSearch && indexedRoute && tryGenericResident) {
       const resident = this.residentReferences(workspace, position, includeDeclaration)
       if (resident) return () => Promise.resolve(resident)
     }
-    if (this.referenceSearch && indexedRoute
+    if (this.referenceSearch && indexedRoute && tryGenericResident
       && !this.sourceResets.hasPending(path.resolve(workspace.rootPath))
       && retainedReferenceOwnerAllowed(this.options, this.memoryLevel)
       && (!this.coordinator.peek(path.resolve(workspace.rootPath))

@@ -67,8 +67,8 @@ test("queue trace off and on preserve complete public payloads and latest overla
       const queueEvents = events.filter(({ event, method }) => event.startsWith("semantic.queue.") && method === "complete")
       const certifications = events.filter(({ event }) => event === "semantic.readiness.query.certification.complete")
       assert.equal(certifications.length, trace === "1" ? 2 : 0)
-      assert.ok(certifications.every(receipt => receipt.outcome === "complete" && receipt.queryScopeSemanticState === "ready"),
-        "ordinary queries certify the already initialized owner against their current inputs")
+      assert.ok(certifications.every(receipt => receipt.outcome === "complete" && receipt.readinessPurpose === "query-inputs"),
+        `completion receipts describe actual input admission, not global READY: ${JSON.stringify(certifications)}`)
       const initializedAt = events.findIndex(({ event }) => event === "semantic.initialization.complete")
       assert.ok(initializedAt >= 0)
       assert.equal(events.slice(initializedAt + 1).some(({ event }) => event === "semantic.context.create"), false,

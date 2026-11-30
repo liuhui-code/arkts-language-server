@@ -3,6 +3,7 @@ import type { SemanticWorkerPosition } from "./worker-protocol.js"
 export interface SemanticWorkerReferencesArgs {
   readonly position: SemanticWorkerPosition
   readonly includeDeclaration: boolean
+  readonly queryProofPurpose?: "query-cache"
   readonly residentOnly?: boolean
   readonly retainedOnly?: boolean
   readonly qualifiedOnly?: "group" | "retained-first" | "source"
@@ -28,24 +29,25 @@ export function decodeReferencesArgs(value: unknown, validation: ReferenceArgsVa
   const args = ownDataRecord(
     value,
     ["position", "includeDeclaration"],
-    ["candidateUris", "candidateIdentityComplete", "candidateAnchorUri", "candidateAnchorPosition", "candidateSupportUris", "forceLegacy", "traceId", "residentOnly", "retainedOnly", "qualifiedOnly"],
+    ["candidateUris", "candidateIdentityComplete", "candidateAnchorUri", "candidateAnchorPosition", "candidateSupportUris", "forceLegacy", "traceId", "residentOnly", "retainedOnly", "qualifiedOnly", "queryProofPurpose"],
   )
   if (!args || !hasRequiredAndOnlyKeys(
     args,
     ["position", "includeDeclaration"],
-    ["candidateUris", "candidateIdentityComplete", "candidateAnchorUri", "candidateAnchorPosition", "candidateSupportUris", "forceLegacy", "traceId", "residentOnly", "retainedOnly", "qualifiedOnly"],
+    ["candidateUris", "candidateIdentityComplete", "candidateAnchorUri", "candidateAnchorPosition", "candidateSupportUris", "forceLegacy", "traceId", "residentOnly", "retainedOnly", "qualifiedOnly", "queryProofPurpose"],
   )) {
     throw invalidRequest()
   }
   const position = decodePosition(args.position)
   if (typeof args.includeDeclaration !== "boolean") throw invalidRequest()
+  if (Object.hasOwn(args, "queryProofPurpose") && args.queryProofPurpose !== "query-cache") throw invalidRequest()
   if (Object.hasOwn(args, "residentOnly") && typeof args.residentOnly !== "boolean") throw invalidRequest()
   if (Object.hasOwn(args, "retainedOnly") && typeof args.retainedOnly !== "boolean") throw invalidRequest()
   if (Object.hasOwn(args, "qualifiedOnly") && args.qualifiedOnly !== "group"
     && args.qualifiedOnly !== "retained-first" && args.qualifiedOnly !== "source") throw invalidRequest()
   const mode = Object.hasOwn(args, "qualifiedOnly") ? "qualifiedOnly"
     : ["residentOnly", "retainedOnly"].find(name => args[name] === true)
-  if (mode && Object.keys(args).some(key => !["position", "includeDeclaration", mode, "traceId"].includes(key))) throw invalidRequest()
+  if (mode && Object.keys(args).some(key => !["position", "includeDeclaration", mode, "traceId", "queryProofPurpose"].includes(key))) throw invalidRequest()
   if (Object.hasOwn(args, "traceId")
     && (typeof args.traceId !== "string" || !/^[0-9a-f-]{36}$/.test(args.traceId))) {
     throw invalidRequest()
@@ -91,6 +93,7 @@ export function decodeReferencesArgs(value: unknown, validation: ReferenceArgsVa
   return Object.freeze({
     position,
     includeDeclaration: args.includeDeclaration,
+    ...(args.queryProofPurpose === "query-cache" ? { queryProofPurpose: args.queryProofPurpose } : {}),
     ...(Object.hasOwn(args, "residentOnly") ? { residentOnly: args.residentOnly as boolean } : {}),
     ...(Object.hasOwn(args, "retainedOnly") ? { retainedOnly: args.retainedOnly as boolean } : {}),
     ...(Object.hasOwn(args, "qualifiedOnly") ? { qualifiedOnly: args.qualifiedOnly as "group" | "retained-first" | "source" } : {}),

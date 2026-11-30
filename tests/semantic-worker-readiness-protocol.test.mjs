@@ -295,6 +295,34 @@ test("fresh source observations validate independent name and optional disk dige
 })
 
 
+test("observed Program input provenance is versioned and requires a complete disk namespace", t => {
+  const protocol = buildDriver(t)
+  const inputs = { schemaVersion: 1, engineGeneration: 7, membershipRevision: 3 }
+  const namespace = { sha256: "a".repeat(64), sources: 2, diskSha256: "b".repeat(64), overlayOnly: false,
+    resolutionIdentity: "12345678-1234-4123-8123-123456789abc:7", programInputs: inputs }
+  const report = { ...unprepared(), sourceNamespace: namespace }
+  const decoded = decode(protocol, success(protocol, report)).value
+  assert.deepEqual(decoded, report)
+  assert.equal(decoded.semanticGeneration, null)
+  assert.ok(Object.isFrozen(decoded.sourceNamespace.programInputs))
+  let reads = 0
+  const accessor = { ...inputs }
+  Object.defineProperty(accessor, "schemaVersion", { enumerable: true, get() { reads++; return 1 } })
+  for (const programInputs of [true, null, {}, accessor, { ...inputs, schemaVersion: 2 },
+    { ...inputs, engineGeneration: -1 }, { ...inputs, engineGeneration: 1.5 },
+    { ...inputs, membershipRevision: -1 }, { ...inputs, extra: undefined }]) {
+    assert.throws(() => decode(protocol, success(protocol, {
+      ...report, sourceNamespace: { ...namespace, programInputs },
+    })), /Invalid semantic worker response/)
+  }
+  for (const change of [{ diskSha256: undefined }, { resolutionIdentity: undefined }, { overlayOnly: true }]) {
+    assert.throws(() => decode(protocol, success(protocol, {
+      ...report, sourceNamespace: { ...namespace, ...change },
+    })), /Invalid semantic worker response/)
+  }
+  assert.equal(reads, 0)
+})
+
 test("complete-query disk capture is an explicit strictly decoded internal readiness flag", t => {
   const protocol = buildDriver(t)
   const request = { protocol: protocol.SEMANTIC_WORKER_PROTOCOL_VERSION, epoch: 1, id: 1,

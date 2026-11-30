@@ -10,7 +10,7 @@ import type { SemanticWorkspaceView } from "../workspace/document-store.js"
 import { projectSourceRole, projectSourceRoleFromFile, type ProjectSourceRole } from "./project-source-role.js"
 import { safeRead } from "./typescript-safe-source-read.js"
 import { ScopeModuleBindings, type ScopeBinding } from "./scope-module-bindings.js"
-import type { ScopeDependencyEnvironment } from "./scope-dependency-environment.js"
+import { scopeBaselineInputsCurrent, type ScopeDependencyEnvironment } from "./scope-dependency-environment.js"
 import { retainedSdkSyntax } from "../../semantic/backends/ohos-typescript/sdk-registry-cache.js"
 import { officialDocumentRegistryFor } from "../../semantic/backends/ohos-typescript/registry-pool.js"
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
@@ -53,6 +53,7 @@ export class ScopeDependencyGraph {
   private roles: ReadonlyMap<string, ProjectSourceRole> | undefined
   private aliases = ""
   private rebuilding = false
+  private proofSteps?: readonly Pick<ScopeBinding, "current">[]
   private readonly selections = new WeakMap<readonly string[], InfluenceSelection>()
   private readonly sdkRoots: readonly string[]
   constructor(private readonly env: ScopeDependencyEnvironment, private readonly checkpoint: () => void) {
@@ -135,7 +136,7 @@ export class ScopeDependencyGraph {
     // ensure/proof and the final union. Mutable callers cannot reuse changed paths.
     if (!this.rebuilding && cached?.revision === this.revision
       && cached.paths.length === allowed.length && cached.paths.every((file, index) => file === allowed[index])
-      && this.env.baselineInputs?.current(this.checkpoint) === true) {
+      && scopeBaselineInputsCurrent(this.env, this.checkpoint)) {
       this.independent = cached.independent
       this.globals = cached.globals; this.natives = cached.natives
       return cached.roots
@@ -145,7 +146,7 @@ export class ScopeDependencyGraph {
     this.effects(independent)
     const roots = Object.freeze(allowed.filter(file => this.globals.has(resolvedPathIdentity(file)) || this.natives.has(resolvedPathIdentity(file))))
     if (!this.rebuilding && allowed.every(file => path.isAbsolute(file))
-      && this.env.baselineInputs?.current(this.checkpoint) === true) this.selections.set(allowed, {
+      && scopeBaselineInputsCurrent(this.env, this.checkpoint)) this.selections.set(allowed, {
       revision: this.revision, paths: Object.freeze([...allowed]), roots,
       globals: this.globals, natives: this.natives, independent: this.independent,
     })
@@ -180,7 +181,7 @@ export class ScopeDependencyGraph {
   proof(): () => boolean {
     const revision = this.revision, inputRevision = this.inputRevision, bindings = this.bindings.revision, independent = this.independent
     return () => withPreparationInputValidation(() => !this.rebuilding && revision === this.revision && inputRevision === this.inputRevision && bindings === this.bindings.revision
-      && (!independent || this.env.baselineInputs?.current(this.checkpoint) === true)
+      && (!independent || scopeBaselineInputsCurrent(this.env, this.checkpoint))
       && this.currentNodes(), () => { throw new SemanticInputUnavailableError() })
   }
 
@@ -189,12 +190,23 @@ export class ScopeDependencyGraph {
   private currentNodes(failed?: Set<string>): boolean {
     this.checkpoint()
     return memoizeRequestInputComposition(this, this.inputRevision, this.bindings.revision, () => {
+      const input = this.inputRevision, binding = this.bindings.revision, lookup = this.bindings.inputRevision
+      const unchanged = () => input === this.inputRevision && binding === this.bindings.revision
+        && lookup === this.bindings.inputRevision
       let valid = true
       if (failed) {
         const sources = new Set<string>()
         valid = this.bindings.collectStaleSources(sources)
         for (const file of sources) failed.add(resolvedPathIdentity(file))
-      } else if (!this.bindings.current()) return false
+      } else {
+        if (!this.bindings.current()) return false
+        for (const step of this.validationSteps()) {
+          this.checkpoint()
+          if (!step.current()) return false
+        }
+        this.checkpoint()
+        return unchanged()
+      }
       for (const node of this.nodes.values()) {
         this.checkpoint()
         // Opaque inputs authorize no exclusion; their full importer chain stays.
@@ -205,8 +217,27 @@ export class ScopeDependencyGraph {
           valid = false; failed.add(resolvedPathIdentity(node.file))
         }
       }
-      return valid
+      return valid && unchanged()
     })
+  }
+
+  /** Pure topology: each original closed binding appears at its first position.
+   * Every walk executes these callbacks anew; no observation or validity is cached.
+   * Failed-source discovery keeps the original per-node walk to mark all importers. */
+  private validationSteps(): readonly Pick<ScopeBinding, "current">[] {
+    if (this.proofSteps) return this.proofSteps
+    const input = this.inputRevision, binding = this.bindings.revision
+    const steps: Pick<ScopeBinding, "current">[] = [], seen = new Set<ScopeBinding>()
+    for (const node of this.nodes.values()) {
+      this.checkpoint()
+      if (!node.opaque && node.sourceCurrent) steps.push({ current: node.sourceCurrent })
+      for (const entry of node.bindings) if (!entry.opaque && !seen.has(entry)) {
+        seen.add(entry); steps.push(entry)
+      }
+    }
+    const result = Object.freeze(steps)
+    if (!this.rebuilding && input === this.inputRevision && binding === this.bindings.revision) this.proofSteps = result
+    return result
   }
 
   /** Refresh only declared project changes and stale proof consumers. External
@@ -284,6 +315,7 @@ export class ScopeDependencyGraph {
   }
 
   private replaceNode(file: string, node: Node | undefined): void {
+    this.proofSteps = undefined
     const targets = (value: Node | undefined) => new Set((value?.edges ?? []).map(target => {
       this.checkpoint(); return resolvedPathIdentity(target)
     }))

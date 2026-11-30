@@ -1,3 +1,91 @@
+> 2026-11-28续修M1–M3（当前工作树，未最终验收）：NAV-REPEAT-001仍OPEN。
+> 真实Photos同一final walk绑定151631调用/58662原owner；公开共享绑定RED99≠1→GREEN6/6。
+> 仅缓存Graph派生的原位校验步骤，每次执行原owner；失败定位仍逐节点，Native/SDK/最终观察不删。
+> 新lookup权威换代围栏公开GREEN；去掉围栏的反事实错误成功RED，证据独立保留。
+> 首轮普通Photos24/24精确，但CPU限制68%、swap约29GiB，init153.78s、成员热3536.54ms；
+> 相邻L控制210s保护退出、0查询，保留失败，不拿旧2058ms判定收益/回退。
+> 另修partial已知源码删除误归全局不可恢复（旧/新各3/3复现），原SDK/config负例保留；M2扩展130/131，
+> 唯一新增单元API模式断言错误修正后3/3。M3显式SDK query观察/legacy/raw final公开GREEN，
+> 定向27/28的4608SDK准备等待失败保留；相邻同条件L/M3均独立通过，完整门禁仍待。
+> 冻结M3为1121输入，正在跑串行2048/30K、独立/共享依赖对照；功能GREEN不等于性能已闭环。
+> [ADR0056](../adr/0056-unique-binding-validation-steps.md)、[ADR0057](../adr/0057-sdk-baseline-query-observations.md)、
+> [续修计划](2026-11-28-proof-cost-followup.md)、[本轮报告](../reports/2026-11-28-proof-cost-followup.md)。
+
+> M3后续实测：24会话1152/1152、Photos L/M3各24/24，真实热成员3210/3219ms基本持平，未关闭性能问题。
+> M3完整r2结束：2893/2895，2 FAIL，0skip/cancel/todo；1121输入/4产物不变。20,004源请求9全局引用超过原5s等待，补全/详情已通过；原失败保留，不改阈值。
+> [ADR0058](../adr/0058-later-member-source-observation-handoff.md)的后置原叶子结清协议仅在隔离副本实验，
+> 公开RED192≠96、安全39/39、另36/36状态交错（集合重叠，不相加）；主候选未纳入，普通收益/真实项目/最终完整检查尚未完成，不拿M3认证M4。
+> M3-r2另有quick-fix旧Map遍历计数2与实际1不符；精确编辑/最终步骤1/原成员prepare-final各1已观察，待隔离刻画复验。
+
+> 本轮收敛M3.1：仅修正式quick-fix刻画，整文件5/5、typecheck/diff-check通过；4产品不变，全库未重跑，不能宣称全绿。
+> M4真实Photos仅约3%热中位改善、首次未改善，本轮不纳入，ADR0058保留Proposed及实验历史。
+> Photos阶段计数显示缓存命中各约15万、峰值26.09MiB、零容量拒绝；总lstat147744。旧L引用同条件5912ms也超过原5s。
+> 完整范围证明成本仍OPEN；采样控制开销/时钟差已分离，真实UI/Windows/耐久未执行，不合并部署。
+
+> M4普通三轮24会话1152/1152精确：30K共享热member1841.39→1791.16ms，小幅改善，独立第三轮未改善；
+> 共享Node RSS峰值633.48→722.59MiB。仍在隔离副本，Photos收益与最终候选未确定，不据此宣称完成。
+> 原20,004源引用r3复现M3/M4约5708/5673ms，5s原等待均FAIL但迟到3位置精确；1批、验证器2项目源，非大量分批。
+> 第二次独立诊断：前后readiness1573/1641ms，inputsFor三次仅76/92ms；每命令项目lstat prepare20021/query9/final40034。
+> 全成员准入仍未迁移完。原失败、诊断驱动绝对import错误与统计限制见本轮报告；不删终检、不改阈值，不冒称UI。
+
+> **2026-11-27候选D历史核验**：73/73关键回归、12会话576/576普通协议结果精确，独立计数48/48；
+
+> 2026-11-28 最终L：**NAV-REPEAT-001仍OPEN**。补齐8同步入口+reference anchor、原事实条目热展开992→0；
+> K另修恢复后诊断再次让路的实际回归，原输入/最终/取消/恢复预算不改。扩展152/152、协议12会话576/576、
+> Photos24/24精确；成员热2058.21ms，固定闭包完整路线2048约53ms→30K597ms，规模成本仍在。
+> K完整check:fast实际2884 PASS/4 FAIL、0skip/cancel，1119输入不变。4项为SDK计数器固定局部名插桩和旧清单数量；
+> 真实Worker异常及半份JSON竞态保留。正式修复后受影响7/7 PASS；L仅两测试文件变化，四产品产物同K。
+> **未重跑完整L，不宣称全量canonical PASS；请求合并前须完整检查。** 计数/完整性/期限断言未放宽。
+> 新ScopeFactConsumption原型无收益、不纳入且完整封存；原union/M3保留。依赖/成员完整证明仍待读集收敛。
+> SDK覆盖partial、完整引用/重命名、UI/Windows/耐久限制保留。无提交/合并/部署。
+> [ADR0055](../adr/0055-explicit-final-scope-fact-consumption.md)、[ADR0054](../adr/0054-bounded-foreground-diagnostic-yield.md)、
+> [最终状态与逐次证据](../reports/2026-11-28-project-proof-consumer-migration.md)。
+>
+> 2026-11-27 当前候选D：自审并公开复现成本提示在200KB嵌入文本中超时，改为线性整名称扫描
+> 并使用原取消checkpoint。73/73定向通过；不提高超时，C全量主动停止并保留为superseded非PASS。
+> 新冻结链 `.bench/repeat-navigation-final05-20261127/`，规模/完整检查进行中。整体长尾/UI仍OPEN。
+> [完整实施记录](../reports/2026-11-27-source-binding-navigation-follow-up.md)。无合并/部署。
+>
+> 2026-11-27 候选C：定义专用成本提示避免无关函数/导入的源路径读取和冷Program探测；
+> 原完整路线两次观察、取消不重建及函数资源释放断言保留，先前临时测试改动已撤回。
+> 关键54/54、寿命/屏障45/45通过；队列夹具观察protected重试后才测等待取消，64请求要求未放宽。
+> 新冻结证据 `.bench/repeat-navigation-final04-20261127/`，规模/完整检查执行中；此前候选B
+> 三轮被停止门禁均非PASS。总体NAV-REPEAT-001仍OPEN，B混合p95约1.44秒未改善，UI/Windows未执行。
+> [实施与证据](../reports/2026-11-27-source-binding-navigation-follow-up.md)。无合并/部署。
+>
+> 2026-11-27 ADR0053/0054 续修：源资格与自动诊断有界让路已实现；最终扩展55/55、
+> Supervisor42/42通过（有重叠，不相加），保留原global/mutation/fairness断言及初版失败。
+> 每输入诊断只让路一次，精确signal owner绑定，队首债务延续，已取消调用不消耗机会；
+> 未放宽同步/终态/新鲜度。最终12会话规模对照与完整check:fast进行中；NAV-REPEAT-001仍OPEN。
+> [ADR0054](../adr/0054-bounded-foreground-diagnostic-yield.md)、
+> [执行与验证](../reports/2026-11-27-source-binding-navigation-follow-up.md)。无UI/合并/部署。
+>
+> 2026-11-27 ADR0053 实施：参数/模块私有变量公开 RED 各768次无关观察→GREEN为0，
+> 正确性/生命周期18/18 PASS零跳过；实际 private/default经barrel增强反例要求保留2定义，未缩减结果。
+> 2048/30K三轮串行前后对照及Photos/最终检查进行中；成员/导入/类型及总体NAV-REPEAT-001仍OPEN。
+> [本轮实施与验证](../reports/2026-11-27-source-binding-navigation-follow-up.md)。不合并或部署。
+>
+> 2026-11-27 历史ADR审计：**NAV-REPEAT-001仍OPEN**。Program/摘要/阶段内组合复用已实现，
+> 不是所有查询的全根证明消费者均已迁移；最近PR121未改动三份核心全根证明文件。
+> 独立final新鲜度不等于必须沿用重复全图组合；可消除部分需逐owner及顺序等价验证，不能直接删终检。
+> [ADR与提交沿革审计](../reports/2026-11-27-repeat-navigation-adr-audit.md)。本轮无产品修改或新增测试执行。
+>
+> 2026-11-27 Photos成本分段：**NAV-REPEAT-001仍OPEN**，同main `518d0c2`。
+> 普通TAG重复2442.87ms仅2.45ms在编译器回调；独立分段2034.44ms，依赖/绑定证明691.95、
+> 成员身份580.05、其余注册验证632.13ms，三者93.59%；清理/重置约0.015ms。
+> 实际图30414节点、79061注册输入、352329见证调用、148189次lstat；重复Program创建0。
+> 三轮诊断各24/24，原始样本/探针差异均保留，不推定UI/队列或GC归因；无产品修改或提交部署。
+> [Photos分段报告](../reports/2026-11-27-photos-definition-cost-breakdown.md)。
+>
+> 2026-11-27 main复测：**NAV-REPEAT-001 remains OPEN**（main `518d0c2`，PR121已合入）。
+> 最终合入候选CI完整check:fast2843/2843；以下是合入后的新诊断，不是额外修复或UI验收。
+> 普通2048单会话48/48、30K三串行会话144/144精确结果；30K重复局部6.37ms、
+> 导入670.77ms/成员686.29ms/类型653.50ms中位，原路径每请求仍59996次无关叶子lstat。
+> 独立插桩重复0次Program构建，实际项目Program仅2项目源/55总文件，不能称30K重编译。
+> 实际Photos只读组件24/24：局部重复中位4.74ms、成员2229.07ms、参数2505.95ms、TAG2475.77ms；
+> 初始化98.15s且partial。参数Worker外差额未归因，真实UI/Windows/耐久及完整引用重命名仍未覆盖。
+> [当前main复测](../reports/2026-11-27-main-project-query-recheck.md)。本轮只诊断、未改产品、未提交推送部署。
+>
 > 2026-11-27 current slice: **ADR0052 S4 IMPLEMENTED/VALIDATED_WITH_LIMITS**.
 > Final07 typecheck +59/59 targeted PASS, zero skips; earlier expanded160/160 preserved with identity boundaries.
 > Three serial30K source-value definition sessions: first median24.090/max24.199ms,
@@ -3829,6 +3917,245 @@ control actuallyRED→GREEN. No broad catch, stale target, relaxed identity or r
 
 Remaining: global/ineligible definitions and type queries, usage-position/global references/rename,
 whole namespace verification scale cost, initialization/SDK qualification/historical tail and actual UI/Windows/endurance.
+
+**COMPLETION-INPUT-001 — IMPLEMENTED, CANONICAL FAST PASS; PERFORMANCE/UI OPEN (2026-11-28)**:
+[ADR0059](../adr/0059-completion-input-admission-and-global-readiness.md) separates completion input admission
+from whole-project diagnostic/report certification inside the original owner. Scope, roots, input authority and
+independent final fences remain; no precise read-set or global READY is fabricated. Public RED confirms one
+unnecessary global certification; final eight public regressions cover exact answers, real post-query/final disk drift,
+same-session recovery, truthful READY and cancellation followed by same-Worker reuse. A second RED finds
+re-enumeration of the observed Program during details; admission now rechecks current/final facts and exact
+Program identity without repeating that observation. A third RED finds 64 raw source opens in the subsequent
+reference consumer; original-scope, actual-admitted compiler-byte lending reduces these to zero. Structural
+eligibility followed by actual input drift still rejects the old request and permits a fresh recovery.
+Final targeted8/8, typecheck/build PASS; final full check:fast is PROTECTED_FAILURE after26:04 at the original
+1GiB disk guard, exit -15. One owner compiler observation report ENOENT remains unlocalized; capture child
+status/signal/error/stderr on isolated replay after disk recovery. Final1124 inputs/5 artifacts unchanged.
+Final2048 control did not start. Current free disk about305MiB; no historical cache/evidence deletion authorized.
+Subsequent explicit user authorization covers only historical scale-acceptance-28/scale-index:64 roots locked,
+lsof empty, exact path removed,4.78GiB freed; sibling evidence retained. Original observer replay1/1 and original
+file plus completion/manifest24/24 PASS; old ENOENT remains unexplained. Final2048 serial old/new3 each6/6 PASS;
+comment415→330ms/import388→313ms medians, details nearly unchanged, following full references1166→1316ms.
+This cross-capability reversal remains OPEN for bounded stage attribution; no whole-performance acceptance.
+New full check:fast started08:38:51Z in recovered-full-check-fast.json/log, original failures retained.
+Latest continuation: that run was intentionally stopped for serial attribution, not PASS. Actual root hint
+mistook a deferred global report for an unprepared Program: one extra111ms certification, publicRED1→0.
+Final migration includes actual Program input namespace provenance and explicit per-job query-cache proof purpose;
+READY legacy work remains unchanged, unsupported/errorful environments stay uncached. Incorrect res cache-hit
+expectation retained as driver failure; valid result positive and unfinished input negative controls preserved.
+Final related72/72 PASS;11 public cases include cached silent drift/refusal/recovery and next-job purpose isolation.
+Final frozen1124 inputs/5 artifacts: candidate-final-query-proof.json. Ordinary2048 and20004 old/new3 each,
+12/12 sessions PASS with original deadlines.20K lists2527→1929/2716→1959/2447→1968ms medians;
+result details941→1010ms, import948→945ms, first references4345→4284ms: details/global costs remain OPEN.
+No unchanged noise reparses; same5 createProgram calls both variants. Final full check:fast started09:49:06Z,
+final-query-proof-check-fast.json/log; it must complete before a full-PASS claim. Actual UI/Windows/endurance remain open.
+Boundary follow-up: that full run was deliberately stopped at10:11:52Z, not PASS. Two additional public REDs
+show legacy report-policy drift and warm resident receipt ineligibility; restoring Root legacy certification and
+selecting qualified proof paths at both parent and Root resident entrances resolves them. Purpose is restricted
+to actual programInputs provenance and never sent to explicit/forced legacy; SDK-partial old policy remains.
+Final-route related74/74 PASS with zero skips/cancels/todo, typecheck PASS. New1124-input/5-artifact snapshot
+candidate-final-route.json supersedes the previous candidate for final acceptance; fresh serial comparisons
+and full check must use that identity. Historical failures and prior timing identities remain preserved.
+Final-route serial scale controls completed12/12 PASS:2048-source10:24:43–10:25:33Z,
+20004-source10:25:52–10:29:38Z, old/new3 each.20K list medians2653→2044/2859→2277/2624→2028ms;
+local detail1007→997ms, import1091→991ms, full references4824→4669ms. Lists improve, detail/global
+scale costs remain OPEN. Every session one Root/one verifier; no unchanged noise reparses. Snapshot1124/5
+verified after canonical rebuild. Full final-route-check-fast started10:29:53Z; no full-PASS claim until terminal.
+That full run observed one stale namespace-recovery test expectation, then stopped10:57:44Z, not PASS.
+Existing ADR0036 permits stable authoritative source recovery, while the old assertion required permanent
+refusal. Original isolatedRED preserved; new silent-SDK continuous refusal/explicit configuration recovery
+control passes, and the migrated healthy test requires exact current results with the same LS. Three complete
+files47/47 PASS, zero skips/cancels/todo. Only one test changed; all product sources/5 artifacts remain identical,
+so the12 performance sessions still apply. New candidate-final-contract.json and final-contract-check-fast
+record the from-scratch final complete run; prior failures are never relabelled PASS.
+Final-contract canonical run completed11:00:42–12:20:12Z:2911 tests/2905PASS/6FAIL/zero skip-cancel-todo,
+exit1,1124/5 frozen hashes unchanged. Four root probes awaited a completion prepareRoot stage intentionally
+removed by0059; public hover preserves that exact original window. Independent8-case3/8 then7/8 isolates
+one real missing early catalog current/final consumer. Exact root/revision retained via existing membership
+proof now8/8, with same-Worker fresh-query recovery. Sixth failure required READY on every completion trace;
+explicit query-inputs purpose RED→2/2GREEN keeps full payload/diagnostic/queue/lifecycle assertions. Typecheck
+PASS;23-file affected regression running. New runtime identity, scale comparisons and full check still required.
+First timing candidate improves lists but regresses details; preserved, not selected as final acceptance.
+Old/new20K sessions miss the original20s initialization wait; later correct results do not turn them into PASS.
+Full metadata/real dependency costs, actual SDK/Photos/UI/Windows/endurance remain separately open.
+[Implementation and raw evidence](../reports/2026-11-28-completion-input-admission-implementation.md).
 S4 fullcheck:fast not rerun; S3 full2834 cannot certify S4. Required before requesting merge.500ms stays soft.
 Legacy engine618→575 via characterized formatting responsibility extraction;2851-line TypeScript service debt retained.
 ADR0052 Proposed pending independent review; no commit, push, merge, user cache deletion or daily deployment.
+
+Synchronous namespace admission now normalizes once, retaining two actual admissions and original finals;
+public13/13 GREEN, while both205-case focused runs remain204/205 (original20K5s references/20s init waits).
+Test-only observer batching preserves40317 ordered logical records (normalized stream hash equal), reduces
+append calls40317→103 and measured observer append time3981→71ms; not a product-speed claim.
+READY/degraded and post-edit visibility public RED→GREEN; abrupt-kill tail durability remains unverified.
+Buffered diagnostic still fails original5s references wait, exact3 results arrive5268ms. Current complete
+25-file observer-final-focus is running; final full candidate check and current ordinary comparisons remain pending.
+
+Observer-final-focus completed13:36:51Z:25 complete files,228 tests/227PASS/1FAIL/zero skip-cancel-todo;
+only original20K first-global-references5s wait fails. Frozen candidate-observer-final.json pins1125 inputs/5
+artifacts. New adjacent ordinary comparisons use identical buffered observer for old/new; no cross-method
+speed attribution. No merge/release/deployment or changes to original input/final obligations.
+
+Frozen observer-final candidate ordinary comparisons complete:2048/20004 each old/new3 sessions,12/12PASS.
+20K lists medians2658→2084/2829→2161/2631→1978ms; details remain~996ms; first full references4497→4461ms.
+Both variants use identical buffered observer; earlier cross-method initialization differences are not product gains.
+Trace1 focused228/227PASS/1 original5s failure remains. Final complete observer-final-check-fast started13:42Z;
+no final-PASS claim while running;1125 inputs/5 artifacts unchanged after canonical rebuild.
+
+Final canonical observer-final-check-fast completed13:42:36–15:06:48Z,84:12,exit0:
+2913/2913PASS,zero skips/cancels/todo. Terminal1125 inputs/5 artifacts unchanged; owned group58100 and last
+observed7 test PIDs absent.12/12 ordinary scale sessions PASS. Independent228-case trace1 focus retains its
+20K5s first-references failure; detail/global range costs, repeatability, actualUI/Windows/Photos and formal
+endurance remain OPEN. Original1GiB disk guard unchanged/not triggered; no additional cache cleanup,
+product threshold changes, merge, push, deployment or daily-Zed restart. ADR0059 remainsProposed.
+
+COMPLETION-INPUT-001 cost clarification: direct trace1 programFileStats462.81/463.25ms; trace0 no calls.
+Do not misattribute that observation work to default validation. Same-product trace0 diagnostic list2304.37ms:
+prepare225.80/provider1058.87/admission313.47/post21.53/final663.44/other21.26. Detail1282.10ms:
+prepare320.64/provider31.16/admission201.58/post22.41/final689.80/other16.52. Partitions nonoverlapping;
+full member+Program current/final~86% of that detail. Compiler provider internal split and current trace0
+references full split remain unmeasured. Source/artifact hashes unchanged; no product fix or new all-green claim.
+
+Current final trace0 reference diagnostic4774.54ms:before-proof1282.00(26.85%),Root execution1637.92(34.31%),
+after-proof1210.04(25.34%),parent/uncovered644.57(13.50%). Verifier417.62ms INCLUDED in Root execution;
+its actual Program has2 project/55 total sources, reference provider23.90ms includes~10ms proof.
+programFileStats245.02/0.72ms includes getProgram; cannot call all that pure statistics or removable overhead.
+Before/after proof total2492.05ms remains the dominant measured cost. Source/artifact hashes unchanged;
+parent and remaining Root execution still not fully attributed. Diagnostic success is not a product fix.
+
+
+**INPUT-PROJECTION-001 — IMPLEMENTED, CANONICAL FAST PASS; TAIL LATENCY / REAL PROJECT ACCEPTANCE OPEN (2026-11-30)**:
+[ADR0060](../adr/0060-shared-query-input-projections.md). Original input identity projections are weakly owned
+by live SourceFiles and shared by Program admission and reference namespace consumers; no cached validity,
+raw later leaves, directories, aliases, SDK/config and independent final union retained. Public LSP RED384
+repeated decodes→0 with fresh leaves and exact answers;14/14 GREEN. Prepared-scope RED2→1 then51/51
+four full regression files, zero skips/cancels/todo. New same-size/restored-mtime/changed-ctime final-window
+characterization passes on baseline1/1 and candidate full15/15 with same-Worker recovery.
+1125/5 baseline frozen;1126/5 candidate-input-guards snapshot. Baseline archive extraction initially omitted
+standard libraries (6053/degraded), classified as harness setup failure, original logs retained;73 original
+baseline assets restored/pinned before new calibration. Default resident setting calibration (other controlled
+SDK settings fixed) is separate from prior forced0 measurements. No final full gate/performance-PASS/UI
+claim, no merge/deployment; former2913/2913 only certifies the preceding candidate.
+Final no-ticket prepareAndAdmit candidate:52/52 full affected regressions, typecheck/build GREEN,
+candidate-composed.json frozen. Three serial ordinary 20K runs per version: details1494→1302ms median,
+repeat1539→1300ms; list3021→3006ms essentially unchanged. Two full-sequence pilots remain FAIL:
+baseline first references5s driver wait; candidate edited-first5s driver wait. Do not equate these with
+product deadlines or hide missing edit/undo samples. Overall performance stays OPEN, no final check:fast
+or UI/Windows/endurance claim. [Implementation/evidence](../reports/2026-11-29-shared-query-input-projections.md).
+2048 default/forced0 resident profiles:3 full exact edit/undo sessions per version/profile,12/12 PASS;
+observed initial repeat hits are separated from later repeats without hits. Plus6 completion-only20K sessions,
+18 sessions/156 foreground requests PASS; distinct from2 failed20K full-sequence pilots and not one endurance
+session. Defaults mean resident option unset, not an all-default production SDK/Zed environment.
+Industry/call-chain review confirmed one missing consumer: compilerOwned snapshot callbacks still decode
+1664 unchanged noise stamps in a2048-source edited list; the64-source details/namespace test did not cover
+that retention path. Prior "fully filled" wording was too broad; keep migration OPEN. Two independent
+identity controls also confirm same Program/semantic owner/SDK/generation/signature observed by2 proofs,
+and3 equivalent scope projections. No product fix in this review; no claim423ms callback cost is all removable.
+[Review and official sources](../reports/2026-11-29-completion-pipeline-industry-review.md).
+Subsequent implementation: compilerOwned original projections1664→0 repeated decodes; mandatory query
+observation replaces optional completion pre-capture2→1, existing one-way resident handoff retained;
+exact catalog token lookup3584→0 repeated path.resolve, root/revision/fallback unchanged. Three product
+slices type/build and85/85 full affected tests GREEN; byte-eviction extension/final ordinary comparison
+tracked separately. Two-slice20K ordinary list2541→2132ms median, repeat details not improved.
+[Implementation and raw evidence](../reports/2026-11-29-completion-consumer-implementation.md).
+Final lawful byte-eviction extension and full affected files86/86 GREEN;25 ordinary sessions/191 requests,
+2 independent probe sessions/8 requests PASS. Default20K list2548→2079ms median;controlled2184→2000ms;
+definition/details not materially improved. One20K full sequence PASS under original wait, edited-first
+references4857ms remains a tail risk; earlier failures retained. Final check:fast05:51:00Z–06:42:27Z
+PROTECTED_FAILURE at original1GiB disk guard:~2071 spec PASS markers,0 recorded assertion failures,
+no final runtime summary/unexecuted tail not PASS. System VM allocated2.75GiB new swap at matching times;
+per-process swap attribution unmeasured, not a demonstrated product OOM/leak. Free disk~371MiB;
+full canonical rerun required after resources recover. No real/historical cache/system swap deletion,
+full gate PASS, actual UI/Windows, endurance, merge or deployment claim.
+Full-SDK scope follow-up [ADR0061](../adr/0061-completion-operation-scope-and-readiness-owner.md):
+configured99-source partial/compatible control RED3vs99 actual Program project sources. Original0045
+scopes were explicitly under SDK refusal; original20K flat fixture is unconfigured, not a Photos scope proof.
+Reused existing module owner, lazy qualified metadata, explicit batch roots and original root READY;
+both controls3 sources with exact env:number, full root99-source READY/identity unchanged;57/57 full
+related tests GREEN, type/build PASS. No new Worker, valid cache, weakened guards or changed thresholds.
+Subsequent redundant whole-module prewarm RED99→GREEN1 mandatory project source; actual stable
+Program/checker still warm, complete root READY99 unchanged. Same public transcript also verifies edited
+string details without renewing stale READY, explicit full certification recovery, and outside-module
+100-source full fallback.57/57 related full files and type/build GREEN. Final artifact hashes remain identical
+after adding this public characterization; candidate-final.json records the sole test-input delta.
+Authorized cleanup deleted only wui003-burst-20261102/replay-cache, preserving6292 outside files;
+old disk guard unchanged. A sandbox ps EPERM driver failure is retained separately, then bounded serial
+comparison rerun with available process sampling. Final configured3 rounds/version/size:2048 all6 sessions
+PASS, list412→184ms/first detail185→92ms/repeat384→132ms medians.20004 all6 sessions still original20s
+INIT_WAIT_FAIL; late READY24.9→23.8s covers20004 sources, all24 later exact query answers correct but
+not whole-session PASS. Diagnostic list2446→697ms/first detail1004→521ms/repeat3145→969ms medians.
+Independent Program probe: prewarm20004→1, completion20004→3; not compiler-build counts. New Node
+sampled peak629–647MiB vs759–782MiB, thread RSS not double-counted; heap/endurance unmeasured.
+The first scope-candidate canonical gate was interrupted at1440 spec pass markers/0 assertions to inspect
+lifecycle boundaries;exit-15, not full PASS/OOM. Initial outside-file isIncomplete=false interpretation was
+wrong: raw response istrue, preceding in-module response isfalse; original failed assertion and correction
+retained. SDK-partial unknown source semantics are not relabelled full. A corrected public control after actual
+99-source READY nevertheless proves stale initial partial routing (SCOPE-SDK-RELOAD):1FAIL/1PASS→2PASS.
+Witnessed reload now retires policy and rebuilds a real SDK-only baseline, reusing only canResume-qualified
+pending facts; pending retry is not skipped by old complete-SDK shortcuts. Ordinary edits do not clear metadata.
+SCOPE-WORKER-RESTORE: controlled exit17 leaves new READY-domain Worker without metadata,99-source
+fallback;2FAIL→2PASS after restoring both real READY and SDK-partial prepared domains through the existing
+supervisor/configuration receipt. No renewed first-initialization exemption or budget/deadline change.
+Final public evidence records3 project sources after replacement, exact types,2 Worker starts each case.
+81/81 expanded full-file regression and final public2/2 GREEN; candidate-lifecycle.json records the changed
+product artifacts. Earlier timing table is intermediate; clean compiler-count-free serial timing and final
+canonical rerun pending. Former2071/1440 markers certify partial old-candidate runs only.
+Final clean compiler-count-free serial3 rounds/version/scale are complete:2048 six sessions PASS,
+20K six sessions retain original20s INIT_WAIT_FAIL then actual20004-source READY. Final20K list2392→700ms,
+first details1028→507ms/repeat3102→995ms median; initialization24625→23554ms remains OPEN. Independent
+final20K probe confirms module prewarm1/query3 sources, root20004; source/artifact/asset hashes unchanged.
+2048 one post-completion pair validates all8 operations including3 exact cross-file references and global
+declaration rename with current/null versions. First rename-driver error confused local import alias with
+global declaration rename; retained and corrected using existing public transcript, not a product fix.
+20K ordinary parent first references exceeds5s; bounded diagnostic pair retains whole-session FAIL but
+obtains exact complete results: first refs5365→6088ms, repeat4343→3888ms, global rename4868→3334ms.
+First refs+723ms in this one pair means no no-cost-transfer claim; internal attribution unmeasured.
+Eight serial request total23407→17334ms counts each late terminal once. No cache-hit here: parent both
+ineligible(query-coverage-unproven), candidate first ineligible/second store. Global qualification/tails OPEN.
+Final canonical rerun is final-check-fast-lifecycle.json, not interrupted final-check-fast.json.
+No final gate/UI/Windows/endurance/Photos acceptance claim.
+[Follow-up evidence and implementation](../reports/2026-11-29-completion-scope-routing.md).
+Self-review tightened the proposal: adoption clears receiver before eligibility, so reverse/self-adoption is
+not a safe shortcut; signature is not a complete documents/directory proof key. Existing frozen-path memo
+already exists. Seal the missing snapshot consumer first, then profile915ms including Host callbacks before
+more micro-optimizations. Final aggregation remains conditional, not an approved implementation decision.
+These are design counterexamples/constraints, not newly reproduced public-LSP defects; no product change.
+Second self-review measured20K: final stamp parse~38ms/encode~59ms; not the entire423ms callback window.
+inputsFor normalization~0.04ms already hits existing memo; heavy root normalization is inside observe.
+Controlled resident0 keeps build/snapshot/version/noise-leaf counts while observe2→1; investigate eliminating
+duplicate production/warmup before adding reverse-proof sharing. Keep default capabilities and verify later
+references are not made slower. Host snapshots~343ms/versions~106ms are included in larger intervals, not
+additive savings. Single instrumented comparisons are mechanism evidence, not product optimization or UI PASS.
+
+INPUT-PROJECTION-001 / ADR0061后续：生命周期完整门禁2330通过/7失败后主动中断，
+原始证据未改；5条预热前置状态由真实LSP建立后父/候选各5/5通过，2条SDK准备实际回退正在修复。
+新增首次SDK Program原查询作用域、零可省略根时避免额外metadata；不调原20s或候选数断言。
+新候选尚未完成最终规模/全量认证；见completion-scope-routing报告，原20K初始化及全局引用长尾OPEN。
+
+0061最新冻结candidate-sdk-query：30/30定向及新增多文件SDK负探测RED64→GREEN5，
+原三个场景界限不变。最终3轮/版2048六场PASS；20K六场原20s初始化FAIL，晚到21.8s后24请求精确正确。
+20K列表2257→657ms、首详情928→473ms、重复2912→915ms；2048列表397→190ms。
+Node按PID峰值20K父769–776/新620–628MiB，heap未测、非耐久结论。
+完整门禁final-check-fast-sdk-query于11:11:13Z启动，尚未最终通过；保留全部原失败和未实测范围。
+
+0061完整门禁2922项2911PASS/11FAIL，零skip/cancel/todo，1130输入/5产物/73资产前后未变，
+11:11:13Z–12:36:37Z。按原因去重后包含观测落盘、三项旧SDK探针、三项根/依赖计数、
+一次性故障提前恢复、两项故障打错共享准备阶段、共享Registry健康owner未实际加载。
+控制证据及校准失败全部保留，具体清单见completion-scope-routing报告。
+又发现真实必要源码EIO能发布完整空补全，已公开RED并修复：原输入守卫按owner及Host版本拒绝，
+新版本只允许实际重试；3/3公开验证覆盖full/partial、同版本拒绝、其他模块、同owner切scope/移除依赖和恢复。
+不把SDK-partial等同成员列表不完整；不新增全局降级、cache clear或Worker重启。
+当前扩大final-repair-focused执行中，最终规模和完整门禁须重认，不沿用旧全绿；无合并部署。
+
+最终source-fence：1131输入/5产物/73资产冻结；95/95受影响整文件＋测试整理后22/22通过。
+普通三轮20K列表2352→672ms、首详情987→515ms、重复3019→997ms；20K六场仍原20s初始化FAIL，
+晚到READY22.7s后24请求精确正确，2048六场PASS；独立Program观察预热1、补全3、根全20004，非构建/AST总数。
+final-check-fast-source-fence发现typed prepareRename拒绝回退及原大项目引用5s超时后主动中断，exit-15。
+前者修复后12/12，原补全三文件9/10；剩余引用失败保留，父/候选诊断均超5s且晚到精确结果。
+最终typed-refusal已冻结重新全量，不能记PASS；[收尾记录](../reports/2026-11-29-completion-final-validation.md)列出身份、原始命令与未闭环范围；无合并部署。
+
+2026-11-30后继：typed-refusal完整门禁2923/2925，两个真实缺陷已通过公开RED/GREEN修复：typed拒绝与成功结果准入混用、取消诊断只读回滚制造overlay新代。扩大回归及最终候选重新认证中；旧门禁和性能证据不移作新版本全绿。详见[根因与验证记录](../reports/2026-11-30-completion-admission-and-rollback.md)。
+
+INPUT-PROJECTION-001最终admission-rollback：1135输入/5产物/73资产冻结，扩大72/72通过；普通各3轮2048父/新均PASS，20004父初始化3FAIL/候选3PASS。20K列表中位2182→637ms、首详情890→459ms、重复2746→915ms，长尾仍OPEN。完整check:fast执行中，真实Photos/UI/Windows/耐久未验收；[最终记录](../reports/2026-11-30-completion-admission-and-rollback.md)。
+
+INPUT-PROJECTION-001最终收尾：final-check-fast-admission-rollback 16:50:20Z–18:10:36Z，2933/2933PASS，零skip/cancel/todo；1135输入/5产物/73资产未变。旧overlay复用、语义单元两项失败及新取消回滚公开回归全绿。最后采样8个自有PID已退出，最低磁盘2.75GiB，未触发1GiB保护。以上前文RUNNING/NOT-PASSED为各历史候选当时状态，不认证相互不同产物。20K重复详情915ms、全局引用资格长尾、真实Photos/UI/Windows/耐久仍OPEN；无提交/部署。[最终报告](../reports/2026-11-30-completion-admission-and-rollback.md)。

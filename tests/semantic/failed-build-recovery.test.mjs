@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
-import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { createReadinessFixture, initializeReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 
 function fixture(t, stage = "snapshot", remaining = 1, env = {}) {
   const value = createReadinessFixture(t, {
@@ -142,7 +142,7 @@ test("a failed hot Program update can retry the same overlay version", { timeout
 })
 
 test("a group failure preserves the other active owner sharing its SDK Registry", { timeout: 30_000 }, async t => {
-  const f = fixture(t, "snapshot")
+  const f = fixture(t, null, 0, { ARKTS_BENCHMARK_CONTROL: "1" })
   const modules = ["Alpha", "Beta"]
   fs.writeFileSync(path.join(f.workspace, "build-profile.json5"), JSON.stringify({
     app: { products: [{ name: "default" }] }, modules: modules.map(name => ({ name, srcPath: `./${name}`,
@@ -151,17 +151,31 @@ test("a group failure preserves the other active owner sharing its SDK Registry"
     const directory = path.join(f.workspace, name)
     fs.mkdirSync(path.join(directory, "src/main/ets"), { recursive: true })
     fs.writeFileSync(path.join(directory, "build-profile.json5"), "{targets:[{name:'default'}]}")
-    const file = name === "Alpha" ? "Healthy.ets" : "Spare.ets"
     fs.writeFileSync(path.join(directory, "oh-package.json5"), JSON.stringify({ name,
-      main: `./src/main/ets/${file}`, dependencies: {} }))
-    fs.writeFileSync(path.join(directory, "src/main/ets", file), "export const chosen = 1\n")
+      main: `./src/main/ets/${name === "Alpha" ? "Healthy" : "Spare"}.ets`, dependencies: {} }))
   }
-  await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
-  await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "failed", 10_000)
-  assert.equal(f.state().projectRefs, 1, "the healthy Alpha owner remains leased")
+  fs.writeFileSync(path.join(f.workspace, "Alpha/src/main/ets/Healthy.ets"), "export const chosen = 1\n")
+  await initializeReadinessFixture(f, 4)
+  const hover = uri => f.session.request("textDocument/hover", { textDocument: { uri }, position: { line: 0, character: 14 } })
+  const alpha = f.uri("Alpha/src/main/ets/Healthy.ets"), beta = f.uri("Beta/src/main/ets/Spare.ets")
+  const good = await hover(alpha); assert.ok(good.result, JSON.stringify(good))
+  const pressure = await f.session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
+  assert.deepEqual(pressure.result, { applied: "level3" })
+  assert.notEqual((await f.readiness(false)).result?.semanticState, "ready", "retire the full-root scan owner")
+  fs.writeFileSync(path.join(f.workspace, "Beta/src/main/ets/Spare.ets"), "export const chosen = 1\n")
+  f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+    params: { changes: [{ uri: beta, type: 1 }] } })
+  assert.deepEqual((await hover(alpha)).result, good.result, "consume namespace addition before isolating the failure")
+  const healthy = f.state().projectRefs; assert.ok(healthy > 0, "Alpha really owns a project lease")
+  f.setFault("snapshot")
+  assert.equal((await hover(beta)).error?.code, -32603, "a real compiler exception remains an LSP error")
+  assert.equal(f.state().projectRefs, healthy, "failed Beta cannot release the active Alpha owner")
   const before = f.state().attempts
-  assert.equal((await f.readiness(true)).result.semanticState, "ready")
-  assert.equal(f.state().attempts, before + 2, "retry Beta and complete root, without rebuilding Alpha")
+  const retry = await hover(beta); assert.ok(retry.result, JSON.stringify(retry))
+  assert.equal(f.state().attempts, before + 1, "retry only the failed Beta Program")
+  const after = f.state().attempts
+  assert.deepEqual((await hover(alpha)).result, good.result)
+  assert.equal(f.state().attempts, after, "healthy Alpha is not rebuilt by Beta's failure/retry")
   f.configure(); await f.readiness(false)
   assert.equal(f.state().projectRefs, 0)
 })

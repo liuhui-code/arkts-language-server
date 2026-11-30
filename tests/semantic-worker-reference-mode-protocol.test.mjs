@@ -2,6 +2,24 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { buildDriver } from "./support/semantic-worker-protocol-driver.mjs"
 
+test("reference cache proof purpose is explicit, job-local and strictly decoded", t => {
+  const protocol = buildDriver(t)
+  const envelope = args => ({ protocol: protocol.SEMANTIC_WORKER_PROTOCOL_VERSION, epoch: 1, id: 1,
+    requiredRevision: 1, method: "references", uri: "file:///workspace/Main.ets", expectedDocumentVersion: 1,
+    args: { position: { line: 0, character: 0 }, includeDeclaration: true, ...args },
+    cancelCell: protocol.createSemanticWorkerCancellationCell() })
+  for (const mode of [{}, { residentOnly: true }, { retainedOnly: true }, { qualifiedOnly: "group" }]) {
+    const request = protocol.decodeSemanticWorkerRequest(envelope({ ...mode, queryProofPurpose: "query-cache" }))
+    assert.equal(request.args.queryProofPurpose, "query-cache")
+    assert.ok(Object.isFrozen(request.args))
+  }
+  assert.equal(protocol.decodeSemanticWorkerRequest(envelope({})).args.queryProofPurpose, undefined)
+  for (const value of [true, false, null, "ready", "", 1]) {
+    assert.throws(() => protocol.decodeSemanticWorkerRequest(envelope({ queryProofPurpose: value })),
+      protocol.SemanticWorkerProtocolError)
+  }
+})
+
 test("retained, qualified and proof-only reference modes preserve immutable mutually exclusive worker envelopes", t => {
   const protocol = buildDriver(t)
   const decode = args => protocol.decodeSemanticWorkerRequest({

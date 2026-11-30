@@ -29,9 +29,6 @@ test(`a group first loading a deep dependency after its filtered edit receives t
     const inputs = () => fs.readFileSync(path.join(directory, "group-late-inputs.jsonl"), "utf8")
       .trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.roots.length === 1
         && row.roots[0] === path.join(workspace, a))
-    const initialInput = inputs()[0]
-    assert.equal(initialInput.documents.includes(path.join(workspace, c)), initiallyPreloaded,
-      "the test distinguishes an unprepared lazy source from a resident raw snapshot outside A's actual Program")
     const expected = (file, line, length) => [{ uri: uri(file), range: {
       start: { line, character: 13 }, end: { line, character: 13 + length } } }]
     const queryA = async () => {
@@ -39,14 +36,27 @@ test(`a group first loading a deep dependency after its filtered edit receives t
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, expected(a, 0, 6))
     }
+    const observe = async file => {
+      const response = await session.request("textDocument/hover", { textDocument: { uri: uri(file) }, position: { line: 0, character: 14 } })
+      assert.equal(response.error, undefined, JSON.stringify(response))
+      assert.ok(response.result, JSON.stringify(response))
+    }
+    if (initiallyPreloaded) session.openDocument({ uri: uri(c), version: 1, text: originalC })
+    await observe(a)
     await queryA()
+    const initialInput = inputs()[0]
+    assert.equal(initialInput.documents.includes(path.join(workspace, c)), initiallyPreloaded,
+      "the test distinguishes an unprepared lazy source from a resident raw snapshot outside A's actual Program")
     const before = events().filter(row => row.event === "semantic.definition.complete").at(-1)
     assert.equal(before.programProjectRootFiles, 1, "A starts as an independent semantic group")
     assert.equal(before.programProjectFiles, 1, "A has not loaded the future C dependency")
+    if (initiallyPreloaded) session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri: uri(c) } } })
     if (recreated) {
       assert.deepEqual((await define(b, files[b], "DeepLeaf")).result, expected(c, 0, 8))
       assert.deepEqual((await define(c, originalC, "DeepLeaf")).result, expected(c, 0, 8))
       assert.deepEqual((await define(d, sourceD, "LocalD")).result, expected(d, 0, 6))
+      await observe(c)
+      await observe(d)
       const rootPressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
       assert.deepEqual(rootPressure.result, { applied: "level3" }, JSON.stringify(rootPressure))
       const coldRoot = await session.request("arkts/semanticReadiness", { rootUri, prepare: false })
@@ -62,6 +72,7 @@ test(`a group first loading a deep dependency after its filtered edit receives t
       "a different unrelated owner consumes the source event before the new A owner is created")
     await queryA()
     if (recreated) assert.notEqual(inputs().at(-1).owner, initialInput.owner, "pressure actually replaced A's owner")
+    if (initiallyPreloaded) assert.equal(inputs().at(-1).owner, initialInput.owner, "closing the unrelated raw overlay retains A")
     const consumed = events().filter(row => row.event === "semantic.definition.complete").at(-1)
     assert.equal(consumed.programProjectFiles, 1, "A consumes the unrelated event without loading C")
     const currentA = 'import { DeepLeaf } from "../../../../b/src/main/ets/Query"\n'

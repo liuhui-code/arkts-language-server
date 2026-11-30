@@ -4,7 +4,7 @@ import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 
-for (const configured of [false, true, "saturated"]) {
+for (const configured of [false, true, "saturated", "projected"]) {
 test(`initialization and queries reuse relative candidate evidence without hiding later creation (configured=${configured})`,
   { timeout: 30_000 }, async t => {
     const { session, sdk, workspace, rootUri, uri, directory } = createReadinessFixture(t, {
@@ -20,6 +20,7 @@ test(`initialization and queries reuse relative candidate evidence without hidin
       fs.writeFileSync(path.join(workspace, "app/build-profile.json5"), "{targets:[{name:'default'}]}")
       fs.writeFileSync(path.join(workspace, "app/oh-package.json5"), JSON.stringify({
         name: "app", main: "./src/main/ets/Main.ets", dependencies: {} }))
+      if (configured === "projected") fs.writeFileSync(path.join(workspace, "app/src/main/ets/Unused.ets"), "export {}\n")
     }
     const api = path.join(sdk, "ets/api")
     fs.mkdirSync(api, { recursive: true })
@@ -58,8 +59,13 @@ test(`initialization and queries reuse relative candidate evidence without hidin
     const probes = fs.readFileSync(path.join(directory, "relative-candidate.jsonl"), "utf8")
       .trim().split("\n").filter(Boolean).map(JSON.parse)
     t.diagnostic(JSON.stringify({ repeatedRelativeImports: names.length, negativeCandidateProbes: probes.length, firstScope: probes[0]?.scope }))
-    assert.ok(probes.length > 0 && probes.length <= (configured ? 4 : 2),
+    // Projection adds one genuine SDK-only Program owner; each owner must still
+    // coalesce the sixty imports, and the original non-projected bounds stay fixed.
+    const maximumProbes = configured === "projected" ? 5 : configured ? 4 : 2
+    assert.ok(probes.length > 0 && probes.length <= maximumProbes,
       `60 imports of one relative module must not repeat its same negative file probe (${probes.length})`)
+    if (configured === "projected") assert.equal(typeof probes[0].scope?.candidateBytes, "number",
+      "the actual first SDK Program must run inside its bounded resolution scope")
     // A previous negative .ets result must never hide the newly created,
     // higher-priority source behind the still-existing .d.ts alternative.
     fs.writeFileSync(path.join(api, sharedModule + ".ets"), "export class Model { changed: string }\n")

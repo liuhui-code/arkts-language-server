@@ -1,5 +1,5 @@
 import type { RootSemanticWorkerRequestInput } from "./semantic-worker-command-input.js"
-import { takeNextSemanticWorkerRequest } from "./semantic-request-lanes.js"
+import { isGlobalSemanticWorkerMethod, takeNextSemanticWorkerRequest } from "./semantic-request-lanes.js"
 import { MAX_SEMANTIC_WORKER_TEXT_BYTES } from "./worker-protocol.js"
 
 interface PendingRead { readonly input: RootSemanticWorkerRequestInput }
@@ -12,6 +12,9 @@ export class SemanticWorkerPendingReads<T extends PendingRead> {
   readonly #sources = new Map<string, number>()
   readonly #weights = new Map<T, number>()
   #bytes = 0
+  #globals = 0
+
+  hasGlobal(): boolean { return this.#globals > 0 }
 
   add(record: T): boolean {
     const source = record.input.uri
@@ -23,6 +26,7 @@ export class SemanticWorkerPendingReads<T extends PendingRead> {
     this.#sources.set(source, count + 1)
     this.#weights.set(record, bytes)
     this.#bytes += bytes
+    if (isGlobalSemanticWorkerMethod(record.input.method)) this.#globals++
     return true
   }
 
@@ -45,6 +49,7 @@ export class SemanticWorkerPendingReads<T extends PendingRead> {
     this.#sources.clear()
     this.#weights.clear()
     this.#bytes = 0
+    this.#globals = 0
     return records
   }
 
@@ -53,6 +58,7 @@ export class SemanticWorkerPendingReads<T extends PendingRead> {
     if (bytes === undefined) throw new Error("Pending semantic read has no admission weight")
     this.#weights.delete(record)
     this.#bytes -= bytes
+    if (isGlobalSemanticWorkerMethod(record.input.method)) this.#globals--
     const count = this.#sources.get(record.input.uri)! - 1
     if (count) this.#sources.set(record.input.uri, count)
     else this.#sources.delete(record.input.uri)

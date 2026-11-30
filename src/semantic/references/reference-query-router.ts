@@ -6,6 +6,7 @@ import type { ReferenceSearchStrategy } from "./reference-runtime.js"
 import type { ReferenceResultCache } from "./reference-result-cache.js"
 import { logReferenceCache } from "./reference-cache-telemetry.js"
 import { logReferenceCandidateSelection } from "./reference-index-telemetry.js"
+import type { ReferenceCacheAdmission } from "./reference-cache-admission.js"
 
 interface ReferenceQueryRoute {
   readonly traceId?: string
@@ -14,7 +15,7 @@ interface ReferenceQueryRoute {
   readonly preferResident: boolean
   readonly preferQualified?: boolean
   readonly cache: ReferenceResultCache
-  readonly cacheAdmission?: (result: SemanticReferencesOutcome, selection?: ReferenceCandidateSelection) => Promise<string | undefined>
+  readonly cacheAdmission?: ReferenceCacheAdmission
   assertCurrent(): void
   selectCandidates(): Promise<ReferenceCandidateSelection | undefined>
   forceLegacy(): boolean
@@ -69,7 +70,7 @@ export async function routeReferenceQuery(query: SemanticReferencesQuery, route:
 async function publishReferenceResult(query: SemanticReferencesQuery,
   response: VersionedSemanticResult<SemanticReferencesOutcome>, route: ReferenceQueryRoute, selection?: ReferenceCandidateSelection) {
   if (query.signal?.aborted || response.value.status !== "complete") return response
-  const inputProof = route.cacheAdmission ? await route.cacheAdmission(response.value, selection) : undefined
+  const inputProof = route.cacheAdmission ? await route.cacheAdmission.finalize(response.value, selection) : undefined
   route.assertCurrent()
   if (route.cacheAdmission && inputProof === undefined) route.logger?.info("references.cache.ineligible", {
     traceId: route.traceId, reason: response.value.queryProof ? "input-proof-unavailable" : "query-coverage-unproven",

@@ -152,3 +152,24 @@ initialization timeout. This is not new architecture or a changed approval statu
 [ADR0044](0044-load-owned-input-proof-lifetime.md)针对实际20K及最小4608源码闭包的失败，
 明确提议修订决定6与capsule的4096条健康事实界限。保留原始事实、全部来源和独立终检，
 失败明细界限与真正无法证明输入的拒绝保持。原决定和历史验证保留；新候选验证尚未完成。
+
+
+## 2026-11-28：已知源码的命名空间读取失败沿源码退役协议处理
+
+本轮独立framed-LSP回归发现，partial项目删除仍打开的nested/Target.ets后，准备阶段调用
+observePreparedSourceRead→observeChangedSourceRead，将`changed-source-namespace-unproven`直接markUnprovable。
+sourceResetOnlyFailure/namespaceOnlyFailure均变false，SourceResetAdmissions.begin因此拒绝捕获/恢复；
+旧K与新M1各3/3复现，并非本轮拓扑步骤去重才引入。真实堆栈与失败旗标封存于proof-cost-followup-20261128。
+
+修复将已拥有事实的该失败记入原failedSourceReads（与正源码读取失败同一生命周期），保持旧输入不可用。
+只有原captureConfigurationBeforeSourceReset中的sourceNamespace物理/SDK边界检查及原source provenance
+共同允许退役该源事实；SDK、配置、未分类事实仍保留原身份或拒绝，不能由源码恢复授权重载。
+后续真实稳定字节读取可解除该源失败；关闭/重建等所有权规则保持。不restamp、不吞错、不伪造ready。
+原公开删除/恢复、SDK变化拒绝及加载事实单元合计15/15通过，扩展最终检查待完成。
+本段细化原源码恢复合同，不改ADR状态/历史审阅，也不恢复暂停的无关缓存路线。
+
+补全消费者迁移的完整检查另发现旧`changed-source-read-witness`namespace对照仍要求
+稳定文件恢复后的第二请求持续-32803，与上段“后续真实稳定字节读取可解除该源失败”不一致。
+独立原断言复现失败后，新增同时静默修改SDK的目录恢复对照：连续请求保持拒绝，显式配置通知后恢复。
+健康对照改为要求旧请求仍拒绝、真实directory替换实际发生、同LS保留且只返回当前markerEnd精确列表。
+这次是恢复合同的测试消费迁移，不新增产品放行或以源码变化重新认证SDK；详细收据见ADR0059实施报告。

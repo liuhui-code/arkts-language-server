@@ -9,6 +9,14 @@ export class SemanticInputUnavailableError extends Error {
   }
 }
 
+/** An internal typed refusal carries no publishable semantic payload. It still
+ * requires the original loaded-input and final physical freshness fences. */
+export function isIncompleteSemanticResult(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false
+  return Object.getOwnPropertyDescriptor(value, "status")?.value === "incomplete"
+    && typeof Object.getOwnPropertyDescriptor(value, "reason")?.value === "string"
+}
+
 /** Once semantic computation starts, a failed input fence is a request failure,
  * not permission to rebuild and answer the same request from a different input. */
 export class SemanticResultInvalidatedError extends SemanticInputUnavailableError {

@@ -16,14 +16,23 @@ type ReadinessCatalogPreparation = Pick<ProjectMembershipRefresh, "changed" | "c
 
 /** Metadata reconciliation precedes the first raw snapshot; it creates no compiler owner. */
 export function prepareReadinessCatalog(documents: SemanticDocumentStore, engines: SemanticTypeEngineRegistry,
-  rootPath: string, eligible: boolean): ReadinessCatalogPreparation | undefined {
+  rootPath: string, eligible: boolean, wholeScope = false): ReadinessCatalogPreparation | undefined {
   // Whole semantic groups have no projected-scope owner to observe membership.
   // Capture its original current/final proof before reading the query snapshot;
   // a discovered change rejects this request, rather than rebasing old inputs.
-  const membership = engines.hasSemanticGroups(rootPath) && !engines.hasOperationScopes(rootPath)
+  let membership = engines.hasSemanticGroups(rootPath) && (wholeScope || !engines.hasOperationScopes(rootPath))
     ? documents.validateProjectMembership(rootPath) : undefined
   const refreshed = eligible && engines.needsReadinessCatalogRefresh(rootPath)
     ? documents.refreshProjectMembership(rootPath) : undefined
+  // Reconciliation owns input authority even when no global report is refreshed.
+  // Keep its exact generation through the query/final union, never a later scan.
+  if (!membership && refreshed && refreshed.catalogStamp.revision !== null
+    && documents.membershipFor(rootPath).status === "complete") {
+    const observed = documents.validateProjectMembership(rootPath)
+    if (observed.catalogStamp.canonicalRootId !== refreshed.catalogStamp.canonicalRootId
+      || observed.catalogStamp.revision !== refreshed.catalogStamp.revision) throw new SemanticInputUnavailableError()
+    membership = observed
+  }
   if (!membership && !refreshed) return undefined
   return { changed: refreshed?.changed ?? false, catalogStamp: refreshed?.catalogStamp ?? membership!.catalogStamp,
     membershipCurrent: membership?.current }
@@ -64,9 +73,10 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
     readonly includeWorkspaceFiles: boolean | "definition-fallback"
     readonly projectRootProfile: "closure" | "current"
     readonly additionalSemanticRoots: readonly string[]
-    readonly certifyReadiness: boolean
+    readonly certifyReadiness: boolean | "query-inputs"
   }) {
-  const { projectRootProfile, additionalSemanticRoots, certifyReadiness } = options
+  const { projectRootProfile, additionalSemanticRoots } = options
+  const certifyReadiness = options.certifyReadiness !== false, refreshReadiness = options.certifyReadiness === true
   const includeWorkspaceFiles = options.includeWorkspaceFiles !== false
   if (options.includeWorkspaceFiles === "definition-fallback") {
     const rootUri = document.source?.kind === "disk" ? document.source.rootUri : projects.projectFor(document.uri).rootUri
@@ -76,24 +86,25 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
     const prepared = prepareSourceWorkspace(documents, { kind: "disk", uri: document.uri,
       text: document.text, workspaceId: document.workspaceId, workspaceRootUri: document.source.rootUri }, position, includeWorkspaceFiles,
       root => prepareReadinessCatalog(documents, engines, root, certifyReadiness
-        && (includeWorkspaceFiles || projectRootProfile === "current" || !engines.hasSemanticGroups(root))))
+        && (includeWorkspaceFiles || projectRootProfile === "current" || !engines.hasSemanticGroups(root)),
+        includeWorkspaceFiles))
     const workspace = interactiveWorkspace(prepared.workspace, prepared.position.path,
       includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots)
-    if (certifyReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
+    if (refreshReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
       || !engines.hasSemanticGroups(workspace.rootPath))) refreshInteractiveReadiness(documents, engines, workspace, prepared.catalogPreparation)
-    return { engine: includeWorkspaceFiles || projectRootProfile === "current" ? engines.prepare(workspace)
+    return { engine: includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(workspace.rootPath, prepared.position.path) ? engines.prepare(workspace)
       : engines.prepareInteractive(workspace, () => documents.membershipFor(workspace.rootPath), certifyReadiness), position: prepared.position }
   }
   const workspace = projects.projectFor(document.uri)
   const legacyPosition = toLegacyPosition(document, position, workspace)
   const catalogPreparation = prepareReadinessCatalog(documents, engines, legacyPosition.workspaceRoot!,
     certifyReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
-      || !engines.hasSemanticGroups(legacyPosition.workspaceRoot!)))
+      || !engines.hasSemanticGroups(legacyPosition.workspaceRoot!)), includeWorkspaceFiles)
   const prepared = withPreparedMembership(prepareInteractiveWorkspace(documents, legacyPosition,
     includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots), catalogPreparation)
-  if (certifyReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
+  if (refreshReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
     || !engines.hasSemanticGroups(prepared.rootPath))) refreshInteractiveReadiness(documents, engines, prepared, catalogPreparation)
-  const engine = includeWorkspaceFiles || projectRootProfile === "current" ? engines.prepare(prepared)
+  const engine = includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(prepared.rootPath, legacyPosition.path) ? engines.prepare(prepared)
     : engines.prepareInteractive(prepared, () => documents.membershipFor(prepared.rootPath), certifyReadiness)
   return { engine, position: legacyPosition }
 }
@@ -165,7 +176,8 @@ export function prepareCallHierarchyContext(documents: SemanticDocumentStore, en
   source: SemanticCallHierarchySource, position: TextPosition, includeWorkspaceFiles: boolean,
   projectRootProfile: "closure" | "current") {
   const prepared = prepareSourceWorkspace(documents, source, position, includeWorkspaceFiles,
-    root => prepareReadinessCatalog(documents, engines, root, true))
+    root => prepareReadinessCatalog(documents, engines, root, true,
+      includeWorkspaceFiles))
   refreshInteractiveReadiness(documents, engines, prepared.workspace, prepared.catalogPreparation)
   return {
     engine: includeWorkspaceFiles || projectRootProfile === "current" ? engines.prepare(interactiveWorkspace(

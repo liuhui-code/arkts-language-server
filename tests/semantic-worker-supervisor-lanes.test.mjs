@@ -121,11 +121,11 @@ function success(protocol, request, value) {
   }
 }
 
-function buildDriver(t) {
+function buildDriver(t, entry = "semantic-worker-supervisor") {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-supervisor-lanes-"))
   const outfile = path.join(directory, "driver.cjs")
   buildSync({
-    entryPoints: [path.join(projectRoot, "src", "semantic", "semantic-worker-supervisor.ts")],
+    entryPoints: [path.join(projectRoot, "src", "semantic", `${entry}.ts`)],
     bundle: true,
     platform: "node",
     target: "node20",
@@ -136,6 +136,66 @@ function buildDriver(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   return createRequire(import.meta.url)(outfile)
 }
+
+test("foreground demand identifies only the dispatched owner and preserves queued diagnostic debt", async t => {
+  const protocol = buildDriver(t), endpoint = new FakeEndpoint(), demands = []
+  const supervisor = new protocol.RootSemanticWorkerSupervisor({ rootUri: workspaceUri, epoch: 7,
+    endpoint, waitForDisposeDeadline: () => Promise.resolve(), onForegroundDemand: (wire, owner) => demands.push({ wire, owner }) })
+  const input = { method: "diagnose", uri: mainUri, expectedDocumentVersion: 1, args: {} }
+  const firstOwner = {}, queuedOwner = {}
+  const first = supervisor.request(input, firstOwner), queued = supervisor.request(input, queuedOwner)
+  const foreground = () => supervisor.request({ method: "define", uri: mainUri, expectedDocumentVersion: 1,
+    args: { position: { line: 0, character: 0 } } })
+  const read = foreground()
+  assert.equal(demands.length, 1)
+  assert.equal(demands[0].owner, firstOwner)
+  assert.equal(demands[0].wire.id, endpoint.sent[0].id)
+  const cancelled = assert.rejects(first.result, error => error.code === "client-cancelled")
+  first.cancel(protocol.SemanticWorkerCancelState.clientCancelled)
+  endpoint.message(success(protocol, endpoint.sent[0], []))
+  assert.equal(endpoint.sent[1].method, "define")
+  endpoint.message(success(protocol, endpoint.sent[1], [])); await read.result
+  assert.equal(endpoint.sent[2].method, "diagnose")
+  const following = foreground()
+  assert.equal(demands.length, 1, "queued bypass debt must survive dispatch instead of becoming another yield")
+  endpoint.message(success(protocol, endpoint.sent[2], [])); await queued.result
+  endpoint.message(success(protocol, endpoint.sent[3], [])); await following.result
+  await cancelled
+  await supervisor.dispose()
+})
+
+test("a failed foreground-demand callback settles admitted requests rather than orphaning them", async t => {
+  const protocol = buildDriver(t), endpoint = new FakeEndpoint()
+  const supervisor = new protocol.RootSemanticWorkerSupervisor({ rootUri: workspaceUri, epoch: 7,
+    endpoint, waitForDisposeDeadline: () => Promise.resolve(), onForegroundDemand: () => { throw Error("policy fault") } })
+  t.after(() => supervisor.dispose())
+  const diagnosis = supervisor.request({ method: "diagnose", uri: mainUri, expectedDocumentVersion: 1, args: {} }, {})
+  const failedDiagnosis = assert.rejects(diagnosis.result, error => error.code === "worker-unavailable")
+  let read
+  assert.doesNotThrow(() => { read = supervisor.request({ method: "define", uri: mainUri, expectedDocumentVersion: 1,
+    args: { position: { line: 0, character: 0 } } }) })
+  await Promise.all([failedDiagnosis, assert.rejects(read.result, error => error.code === "worker-unavailable")])
+})
+
+test("queued global classification is retained without rescanning canonical request inputs", t => {
+  const { SemanticWorkerPendingReads } = buildDriver(t, "semantic-worker-pending-reads")
+  const pending = new SemanticWorkerPendingReads()
+  let reads = 0
+  for (let i = 0; i < 100; i++) {
+    const input = { get method() { reads++; return "hover" }, uri: mainUri }
+    assert.equal(pending.add({ input }), true)
+  }
+  const before = reads
+  for (let i = 0; i < 100; i++) assert.equal(pending.hasGlobal(), false)
+  assert.equal(reads, before, "an immutable method class must not be walked again on every foreground admission")
+  pending.drain()
+  const global = { input: { method: "references", uri: mainUri } }
+  assert.equal(pending.add(global), true); assert.equal(pending.hasGlobal(), true)
+  assert.equal(pending.remove(global), true); assert.equal(pending.hasGlobal(), false)
+  assert.equal(pending.remove(global), false)
+  pending.add(global); assert.equal(pending.take(false).request, global); assert.equal(pending.hasGlobal(), false)
+  pending.add(global); pending.drain(); assert.equal(pending.hasGlobal(), false)
+})
 
 for (const remove of [false, true]) {
   test(`workspace mutation coalescing ${remove ? "removes" : "preserves"} the latest owned namespace policy`, async t => {

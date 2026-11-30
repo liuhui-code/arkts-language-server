@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import type { ConfigurationSourcePlan } from "./configuration-source-plan.js"
-import { requestValidationDirectory, validationSourceDirectory, takeCompletedRegularSourceObservation, type ConfigurationInputIdentity } from "./request-input-validation.js"
+import { requestValidationDirectory, validationSourceDirectory, takeCompletedRegularSourceObservation, takeCompletedFinalRegularSourceObservation, type ConfigurationInputIdentity } from "./request-input-validation.js"
 
 /** Resolution only: no path is invented without the active Native namespace and
  * fresh strong leaves. Callers retain their raw fallback and physical boundary. */
@@ -29,6 +29,7 @@ export function configurationSourceIdentity(file: string, raw: () => Configurati
   try {
     let before: SourceStamp
     const borrowed = takeCompletedRegularSourceObservation(file, directory.physicalPath)
+      ?? takeCompletedFinalRegularSourceObservation(file, directory.physicalPath)
     if (borrowed) before = borrowed
     else {
       const observed = fs.lstatSync(file)
@@ -42,7 +43,8 @@ export function configurationSourceIdentity(file: string, raw: () => Configurati
     checkpoint()
     if (!strong(after) || !sameStamp(before, after)) return undefined
     // A completed same-phase member observation may supply the first stamp.
-    // The later raw leaf and independent final observations remain mandatory.
+    // A final first side requires that phase's completed original member owner.
+    // The later raw leaf always remains independent, including in the final phase.
     let identity: string
     if (plan?.physical === physical && matchesPlan(before, plan.stamp)) identity = plan.identity
     else {

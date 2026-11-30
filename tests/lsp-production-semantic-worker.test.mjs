@@ -200,6 +200,11 @@ test("completion recovers after module visit mutations and L3 pressure", { timeo
   const recoveredCalls = await waitingCalls
   assert.equal(recoveredCalls.error, undefined, JSON.stringify(recoveredCalls.error))
   assert.deepEqual(recoveredCalls.result, baselineCalls.result)
+  const restoredForCompletion = await waitForEvent(path.join(directory, "logs"),
+    entry => entry.event === "semantic.worker.recovery.complete")
+  // Exercise the actual post-replay diagnostic, rather than racing its debounce.
+  await waitForEvent(path.join(directory, "logs"), entry =>
+    entry.event === "semantic.test.diagnose.hold.start" && entry.ts > restoredForCompletion.ts)
   const recovered = await session.request("textDocument/completion", params, { timeoutMs: 15_000 })
   assert.equal(recovered.error, undefined, JSON.stringify(recovered.error))
   assert.ok(items(recovered).some(item => item.label === "latestMember"))
@@ -224,6 +229,10 @@ test("completion recovers after module visit mutations and L3 pressure", { timeo
   const closed = await session.close({ timeoutMs: 5_000 })
   assert.deepEqual(closed.exit, { code: 0, signal: null })
   assert.doesNotMatch(session.transport.stderr, /semantic worker fatal/)
+  const events = fs.readFileSync(path.join(directory, "logs/server.log"), "utf8").trim().split("\n").map(JSON.parse)
+  assert.equal(events.filter(entry => entry.event === "semantic.worker.recovery.complete").length, 1)
+  assert.equal(events.filter(entry => entry.event === "semantic.worker.unresponsive"
+    && entry.ts > restoredForCompletion.ts).length, 0)
 })
 
 for (const [name, trace, cancel, jointPolicy = false] of [

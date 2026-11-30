@@ -312,11 +312,12 @@ function invoke(
     case "typeDefinitions": return valueOf(engine.typeDefinitions({ document, position: request.args.position, signal }))
     case "implementations": return valueOf(engine.implementations({ document, position: request.args.position, signal }))
     case "references": return request.args.residentOnly === true || request.args.retainedOnly === true || request.args.qualifiedOnly !== undefined ? valueOf(engine.residentReferences({
-      document, position: request.args.position, includeDeclaration: request.args.includeDeclaration, signal,
+      document, position: request.args.position, includeDeclaration: request.args.includeDeclaration, signal, queryProofPurpose: request.args.queryProofPurpose,
     }, request.args.retainedOnly === true, request.args.qualifiedOnly)) : valueOf(engine.referencesWithCandidates({
       document,
       position: request.args.position,
       includeDeclaration: request.args.includeDeclaration,
+      queryProofPurpose: request.args.queryProofPurpose,
       signal,
     }, request.args.candidateUris, request.args.candidateIdentityComplete === true,
     request.args.candidateAnchorUri, request.args.candidateSupportUris,

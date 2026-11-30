@@ -8,6 +8,19 @@
 
 ## Context and evidence
 
+2026-11-28 consumer migration addendum: [ADR0059](0059-completion-input-admission-and-global-readiness.md)
+separates a freshly admitted original-scope Program from a deferred global report. Its versioned namespace
+`programInputs` is input provenance only; the exact `ReferenceQueryProof`, coverage, identities and independent
+freshness checks below remain mandatory. A per-request `queryProofPurpose: query-cache` asks the existing
+producer for this proof when actual Program-input namespace provenance exists but global admission does not.
+Explicit legacy/forced legacy and existing SDK-partial policy remain unchanged. The migrated purpose bypasses
+generic resident shortcuts whose Program receipt lacks the coverage required for cache publication; it uses the
+existing qualified source/group/candidate paths without discarding the resident Program. It is not a cacheable
+flag, constructor policy or inherited job state. A READY legacy admission sends no purpose and retains the
+early refusal before any new all-Program diagnostic pass. Wrong/unknown SDKs and errorful proof domains
+remain ineligible; normal results retain their existing contract. This addendum records an authorized
+implementation refinement, not independent review or acceptance of this ADR.
+
 `reference-cache-admission.ts:diskReferenceProof` currently requires global
 semanticState READY, semanticGeneration, inputIdentity, dependenciesComplete
 and references capability. SDK-partial reports cannot satisfy this predicate.

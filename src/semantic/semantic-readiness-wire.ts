@@ -14,7 +14,7 @@ export function assertSemanticReadinessResponse(value: unknown, invalid: () => E
       "unavailableInput", "inputIdentity", "coverage"], ["availableCapabilities", "inputIssues", "sourceNamespace"], 11)
   if (!report) throw invalid()
   if (Object.hasOwn(report, "sourceNamespace")) {
-    const namespace = readOwnDataRecord(report.sourceNamespace, ["sha256", "sources"], ["diskSha256", "overlayOnly", "resolutionIdentity"], 5)
+    const namespace = readOwnDataRecord(report.sourceNamespace, ["sha256", "sources"], ["diskSha256", "overlayOnly", "resolutionIdentity", "programInputs"], 6)
     if (!namespace || !hash(namespace.sha256) || !counter(namespace.sources)) throw invalid()
     if (Object.hasOwn(namespace, "resolutionIdentity")) {
       const identity = typeof namespace.resolutionIdentity === "string"
@@ -23,6 +23,11 @@ export function assertSemanticReadinessResponse(value: unknown, invalid: () => E
     }
     if (Object.hasOwn(namespace, "diskSha256") || Object.hasOwn(namespace, "overlayOnly")) {
       if (!hash(namespace.diskSha256) || typeof namespace.overlayOnly !== "boolean") throw invalid()
+    }
+    if (Object.hasOwn(namespace, "programInputs")) {
+      const inputs = readOwnDataRecord(namespace.programInputs, ["schemaVersion", "engineGeneration", "membershipRevision"], [], 3)
+      if (!inputs || inputs.schemaVersion !== 1 || !counter(inputs.engineGeneration) || !counter(inputs.membershipRevision)
+        || !hash(namespace.diskSha256) || namespace.overlayOnly !== false || !namespace.resolutionIdentity) throw invalid()
     }
   }
   if (!expectedRootUri || !isCanonicalUri(expectedRootUri) || report.rootUri !== expectedRootUri) throw invalid()

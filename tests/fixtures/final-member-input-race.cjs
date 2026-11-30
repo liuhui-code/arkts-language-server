@@ -7,6 +7,7 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
   const ids = new WeakMap(), wrapped = new WeakSet()
   const event = row => fs.appendFileSync(output, JSON.stringify({ at: new Date().toISOString(), ...row }) + "\n")
   const arm = stage => {
+    if (process.env.ARKTS_TEST_MEMBER_RACE_AFTER_IMPLEMENTATION === "1" && !globalThis.__implementationQueryCompleted) return undefined
     if (done || !globalThis.__finalMemberPhase?.() || !fs.existsSync(armFile)) return
     if (process.env.ARKTS_TEST_MEMBER_RACE_AFTER_RESIDENT === "1"
       && !(globalThis.__residentReferenceCompleted && globalThis.__residentReferenceCommand)) return
@@ -120,6 +121,14 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
           const result = Reflect.apply(resolve, this, args);
           globalThis.__completionResolutionCompleted = true;
           return result
+        };
+      }
+      if (process.env.ARKTS_TEST_MEMBER_RACE_AFTER_IMPLEMENTATION === '1') {
+        const implementation = TypeScriptLanguageServiceEngine.prototype.implementations;
+        TypeScriptLanguageServiceEngine.prototype.implementations = function(...args) {
+          const result = Reflect.apply(implementation,this,args);
+          globalThis.__implementationQueryCompleted = true;
+          return result;
         };
       }
       const capture = captureCompleteMembershipProof;

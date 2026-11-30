@@ -27,7 +27,10 @@ for(const [stage,kind,catalogued=false] of [['root','source'],['root','sdk'],['p
   session.changeDocument({uri:target,version:3,text:main+'// overlay-only change\n'});await edited
  }
  fs.writeFileSync(path.join(directory,'arm-catalog-window.json'),JSON.stringify({stage,kind,catalogued}))
- const response=await complete()
+ // Completion no longer enters global prepareRoot (ADR0059); retain the actual
+ // root-use mutation window through hover, whose certification policy is unchanged.
+ const requestMethod=stage==='root'?'textDocument/hover':'textDocument/completion'
+ const response=stage==='root'?await session.request(requestMethod,{textDocument:{uri:target},position:{line:2,character:32}}):await complete()
  assert.ok(fs.existsSync(path.join(directory,'catalog-window-observed.json')),'native catalog mutation must execute')
  const observation=JSON.parse(fs.readFileSync(path.join(directory,'catalog-window-observed.json'),'utf8'))
  assert.equal(observation.pid,session.transport.child.pid);assert.ok(observation.threadId>0)
@@ -43,7 +46,15 @@ for(const [stage,kind,catalogued=false] of [['root','source'],['root','sdk'],['p
  if(stage==='root')assert.match(observation.caller,/prepareRoot/);else assert.doesNotMatch(observation.caller,/prepareRoot/)
  if(kind==='namespace'){assert.equal(observation.beforeSha,observation.afterSha);assert.notEqual(observation.beforePhysical,observation.afterPhysical)}
 
- if(process.env.REVIEW_OUT)fs.writeFileSync(process.env.REVIEW_OUT+`-${stage}-${kind}${catalogued?"-catalogued":""}.json`,JSON.stringify({response,observation,events:events()},null,2))
+ if(process.env.REVIEW_OUT)fs.writeFileSync(process.env.REVIEW_OUT+`-${stage}-${kind}${catalogued?"-catalogued":""}.json`,JSON.stringify({requestMethod,response,observation,events:events()},null,2))
  if(stage==='pre'&&kind==='source'){ assert.equal(response.error,undefined,JSON.stringify(response)); assert.ok(response.result.items.some(x=>x.label==='markerEnd')); assert.ok(!response.result.items.some(x=>x.label==='markerNew')) } else assert.equal(response.error?.code,-32803,JSON.stringify(response))
+ if(stage==='pre-after'&&kind==='source'&&!catalogued){
+  const recovered=await complete()
+  assert.equal(recovered.error,undefined,JSON.stringify(recovered))
+  assert.ok(recovered.result.items.some(item=>item.label==='markerEnd'))
+  assert.ok(!recovered.result.items.some(item=>item.label==='markerNew'))
+  assert.equal(events().filter(event=>event.event==='semantic.worker.started').length,1)
+  if(process.env.REVIEW_OUT)fs.writeFileSync(process.env.REVIEW_OUT+'-pre-after-source-recovery.json',JSON.stringify({recovered,events:events()},null,2))
+ }
  await session.close()
 })

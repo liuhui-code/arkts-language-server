@@ -26,21 +26,24 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
     const now = Date.now
     Date.now = () => now() + (read().clockOffset ?? 0)
   } else {
+    const jobs = new (require("node:async_hooks").AsyncLocalStorage)()
+    const matches = fault => !fault.method || jobs.getStore()?.method === fault.method
     const consume = stage => {
       const fault = read()
-      if (fault.stage !== stage || !(fault.remaining > 0)) return false
+      if (fault.stage !== stage || !(fault.remaining > 0) || !matches(fault)) return false
       fs.writeFileSync(control, JSON.stringify({ ...fault,
         stage: fault.then ?? fault.stage, remaining: fault.then ? 1 : fault.remaining - 1, then: undefined }))
       return true
     }
-    let currentCell
     const block = stage => {
       if (stage === "checker" && read().stage === "corrupt" && read().remaining > 0) {
-        Atomics.store(new Int32Array(currentCell), 0, 99)
+        const cancelCell = jobs.getStore()?.cancelCell
+        if (!(cancelCell instanceof SharedArrayBuffer)) throw Error("actual job cancellation cell required")
+        Atomics.store(new Int32Array(cancelCell), 0, 99)
         stage = "corrupt"
       }
       if (!consume(stage)) return
-      fs.writeFileSync(path.join(directory, "unresponsive-entered.json"), JSON.stringify({ stage, threadId: wt.threadId }))
+      fs.writeFileSync(path.join(directory, "unresponsive-entered.json"), JSON.stringify({ stage, threadId: wt.threadId, method: jobs.getStore()?.method, id: jobs.getStore()?.id }))
       const cell = new Int32Array(new SharedArrayBuffer(4))
       for (;;) {
         Atomics.wait(cell, 0, 0, 50)
@@ -57,15 +60,9 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
       }
       return post(message, ...args)
     }
-    const on = wt.parentPort.on.bind(wt.parentPort)
-    wt.parentPort.on = function(event, listener) {
-      return on(event, event !== "message" ? listener : function(message) {
-        if (message?.cancelCell) currentCell = message.cancelCell
-        return listener.apply(this, arguments)
-      })
-    }
     globalThis.__unresponsiveTest = {
-      block,
+      block, run: (message, run) => jobs.run(message, run),
+      forceChecker() { const f = read(); return f.forceChecker === true && f.stage === "checker" && f.remaining > 0 && matches(f) },
       service(host, run) {
         for (const [name, stage] of [["getScriptFileNames", "roots"], ["getScriptSnapshot", "snapshot"],
           ["resolveModuleNames", "resolution"]]) {
@@ -83,6 +80,11 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
           if (source.split(needle).length !== 2) throw Error("Unique unresponsive hook required: " + needle)
           source = source.replace(needle, replacement)
         }
+        const dispatch = "async function dispatch(message, receivedAt) {"
+        replace(dispatch, dispatch + " return globalThis.__unresponsiveTest.run(message,()=>__unresponsiveDispatch(message,receivedAt)); } async function __unresponsiveDispatch(message, receivedAt) {")
+        const getter = [...source.matchAll(/function getTypeChecker\(\) \{\s*return ([A-Za-z_$][\w$]*) \|\| \(\1 = createTypeChecker\(program\)\);/g)]
+        if (getter.length !== 1) throw Error("Unique cached checker getter required")
+        replace(getter[0][0], getter[0][0].replace("return ", "if(globalThis.__unresponsiveTest.forceChecker()) " + getter[0][1] + "=void 0; return "))
         const service = "function createLanguageService(host, documentRegistry = createDocumentRegistry(host.useCaseSensitiveFileNames && host.useCaseSensitiveFileNames(), host.getCurrentDirectory()), syntaxOnlyOrLanguageServiceMode) {"
         replace(service, service + "return globalThis.__unresponsiveTest.service(host,()=>__unresponsiveCreateService(...arguments)); } function __unresponsiveCreateService(host, documentRegistry, syntaxOnlyOrLanguageServiceMode) {")
         // Bundling may rename parameters; the pinned function and arity must

@@ -17,7 +17,13 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 test("classifies every executable test entry exactly once in an explicit layer", () => {
   const audit = validateTestLayerManifest({ root: projectRoot, manifest: TEST_LAYER_MANIFEST })
 
-  assert.equal(audit.entryCount, 388)
+  assert.equal(audit.entryCount, 399)
+  assert.equal(audit.assignments["tests/loaded-fact-entry-snapshots.test.mjs"], "unit-contract")
+  for (const name of ["foreground-diagnostic-yield", "navigation-loaded-fact-snapshots",
+    "navigation-final-configuration-handoff", "synchronous-remaining-preparation", "completion-input-admission",
+    "completion-retained-snapshot", "completion-full-sdk-scope", "completion-required-source-failure"]) {
+    assert.equal(audit.assignments[`tests/semantic/${name}.test.mjs`], "bundle-e2e")
+  }
   assert.equal(audit.assignments["tests/semantic/references-source-input-qualification.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-source-input-lifetime.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-partial-retained-owner.test.mjs"], "bundle-e2e")
@@ -32,6 +38,8 @@ test("classifies every executable test entry exactly once in an explicit layer",
   assert.equal(audit.assignments["tests/configuration-source-plan.test.mjs"], "unit-contract")
   assert.equal(audit.assignments["tests/semantic/repeated-navigation-input-formatting.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/navigation-group-membership-reuse.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/semantic/diagnostic-rollback-overlay-reuse.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/document-cache-transaction.test.mjs"], "unit-contract")
   assert.equal(audit.assignments["tests/semantic/initial-scope-retry.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/sdk-module-candidate-reuse.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/native-wire-audit.test.mjs"], "unit-contract")
@@ -384,9 +392,9 @@ test("classifies every executable test entry exactly once in an explicit layer",
     "bundle-e2e",
   )
   assert.deepEqual(audit.layerCounts, {
-    "unit-contract": 159,
+    "unit-contract": 161,
     protocol: 15,
-    "bundle-e2e": 206,
+    "bundle-e2e": 215,
     "artifact-e2e": 4,
     "sealed-artifact-e2e": 1,
     large: 1,

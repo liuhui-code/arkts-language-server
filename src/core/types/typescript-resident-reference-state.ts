@@ -9,14 +9,19 @@ import { observedSourceIdentity } from "../../project/validated-source-directory
 import { diskIdentity } from "../../project/source-file-identity.js"
 import { compilerSourceReadFacts, type CompilerSourceReadFacts, type SourceTextEvidence } from "./compiler-source-snapshots.js"
 import { validateRequestInput } from "../../project/request-input-validation.js"
+import { sourceIdentityProjection, type SourceIdentityProjection } from "../../project/source-identity-projection.js"
 
 // A pure text digest survives replacement of equivalent read-evidence wrappers.
 // Every use still requires this owner's actual read evidence and current/final
 // admission. Weak ownership retains no Program, only one record per live SourceFile.
 const sourceDigests = new WeakMap<ts.SourceFile, { readonly text: string; readonly digest: string }>()
+const identityProjections = new WeakMap<ts.SourceFile, {
+  readonly file: string; readonly stamp: string; readonly projection: SourceIdentityProjection | undefined
+}>()
 
 interface ResidentInputs {
   readonly directories: SemanticWorkspaceView[typeof WORKSPACE_SOURCE_DIRECTORIES]
+  readonly generation: number
   readonly signature: string
   readonly owner: string
   readonly requiredPaths: readonly string[]
@@ -30,7 +35,7 @@ interface ResidentObservation {
   readonly sourcePaths: ReadonlySet<string>
   readonly signature: string
   /** Metadata only: no second source/AST cache or compiler residency. */
-  readonly diskIdentities: readonly (readonly [string, string])[]
+  readonly diskIdentities: readonly (readonly [string, string, SourceIdentityProjection | undefined])[]
   readonly configurationCurrent: () => boolean
 }
 
@@ -51,6 +56,29 @@ export class TypeScriptResidentReferenceState {
 
   get hasObservedProgram(): boolean { return this.observation !== undefined }
 
+  /** Preparation hint only; callers must still admit real inputs and perform their final fence. */
+  get observedPreparationGeneration(): number | undefined {
+    return this.observation && this.observation.signature === this.prepared?.signature ? this.prepared.generation : undefined
+  }
+
+  /** One synchronous namespace visit shares only normalized input data, never validity.
+   * Every invocation checks the same owner/observation and real current inputs. */
+  captureNamespaceAdmission(workspace: SemanticWorkspaceView, generation: number, roots: readonly string[]):
+    (() => ts.Program | undefined) | undefined {
+    this.checkpoint()
+    const observation = this.observation, prepared = this.prepared
+    if (workspace.resetTypeEngine || !observation || !prepared) return
+    const current = inputsFor(workspace, generation, roots, this.sdkRoots)
+    if (!current || current.signature !== observation.signature) return
+    return () => {
+      this.checkpoint()
+      if (this.observation !== observation || this.prepared !== prepared
+        || this.currentObservation() !== observation) return
+      const program = this.admitInputs(observation, current, fingerprint)
+      return this.observation === observation && this.prepared === prepared ? program : undefined
+    }
+  }
+
   constructor(
     private readonly sdkRoots: readonly string[],
     private readonly readSourceFile: (filePath: string) => string | null,
@@ -64,6 +92,23 @@ export class TypeScriptResidentReferenceState {
   }
 
   prepare(workspace: SemanticWorkspaceView, generation: number, roots: readonly string[]): void {
+    this.prepareInputs(workspace, generation, roots)
+  }
+
+  /** One synchronous prepare/observe/admit; no ticket or request callback escapes. */
+  prepareAndAdmit(workspace: SemanticWorkspaceView, generation: number, roots: readonly string[],
+    program: ts.Program | undefined): ts.Program | undefined {
+    const prepared = this.prepareInputs(workspace, generation, roots)
+    if (!this.hasObservedProgram) this.observe(program)
+    this.checkpoint()
+    if (!prepared || this.prepared !== prepared) return
+    const observation = this.currentObservation()
+    if (!observation || observation.program !== program) return
+    const admitted = this.admitInputs(observation, prepared, fingerprint)
+    return this.prepared === prepared && this.observation === observation ? admitted : undefined
+  }
+
+  private prepareInputs(workspace: SemanticWorkspaceView, generation: number, roots: readonly string[]): ResidentInputs | undefined {
     const prepared = inputsFor(workspace, generation, roots, this.sdkRoots)
     if (prepared?.signature !== this.prepared?.signature) {
       this.observation = undefined
@@ -71,6 +116,7 @@ export class TypeScriptResidentReferenceState {
     }
     this.prepared = prepared
     if (!prepared) this.reject("prepare", "inputs-incomplete")
+    return prepared
   }
 
   invalidate(): void {
@@ -93,15 +139,18 @@ export class TypeScriptResidentReferenceState {
   diskSourceDigest(program: ts.Program, filePath: string): string | undefined {
     if (this.observation?.program !== program || this.observation.signature !== this.prepared?.signature) return undefined
     const source = program.getSourceFile(filePath)
-    if (!source || this.prepared.documents.get(path.resolve(source.fileName))?.overlay) return undefined
+    if (!source) return undefined
+    const file = path.resolve(source.fileName)
+    if (this.prepared.documents.get(file)?.overlay) return undefined
     const known = this.sourceEvidence.get(source)
     if (!known || known.text !== source.text) return undefined
-    const identity = JSON.parse(known.stamp) as unknown[]
-    if (!Array.isArray(identity) || identity.length !== 6 || typeof identity[0] !== "string"
+    const projection = sourceProjection(source, file, known.stamp)
+    const identity = projection ? undefined : JSON.parse(known.stamp) as unknown[]
+    if (!projection && (!Array.isArray(identity) || identity.length !== 6 || typeof identity[0] !== "string"
       || !Number.isSafeInteger(identity[1]) || (identity[1] as number) < 0
-      || !Number.isSafeInteger(identity[2]) || (identity[2] as number) <= 0) return undefined
+      || !Number.isSafeInteger(identity[2]) || (identity[2] as number) <= 0)) return undefined
     // Any open physical alias owns overlay authority; Native needs disk bytes.
-    if (this.prepared.aliases.has(identity[0])) return undefined
+    if (this.prepared.aliases.has(projection?.identity.physicalPath ?? identity![0] as string)) return undefined
     const retained = sourceDigests.get(source)
     if (retained?.text === known.text) return retained.digest
     const digest = createHash("sha256").update(known.text).digest("hex")
@@ -171,7 +220,7 @@ export class TypeScriptResidentReferenceState {
     }
     const configurationCurrent = this.configurationFreshness()
     if (!configurationCurrent) return this.rejectObservation("configuration-unproven")
-    const identities: Array<readonly [string, string]> = []
+    const identities: Array<readonly [string, string, SourceIdentityProjection | undefined]> = []
     for (const source of program.getSourceFiles()) {
       this.checkpoint()
       const filePath = path.resolve(source.fileName)
@@ -181,7 +230,8 @@ export class TypeScriptResidentReferenceState {
       }
       if (document?.overlay) continue
       const known = this.sourceEvidence.get(source)
-      const before = observedSourceIdentity(filePath, known?.stamp, this.checkpoint, prepared.directories)
+      const before = observedSourceIdentity(filePath, known?.stamp, this.checkpoint, prepared.directories,
+        known ? sourceProjection(source, filePath, known.stamp) : undefined)
       if (!before) return this.rejectObservation("disk-source-unavailable", filePath)
       if (prepared.aliases.has(before.physicalPath)
         && prepared.aliases.get(before.physicalPath) !== filePath) {
@@ -198,7 +248,7 @@ export class TypeScriptResidentReferenceState {
       // A reused read fact has no intervening read to bracket. Current admission
       // and the independent final union still recheck every observed disk input.
       this.readFacts.remember(source, before)
-      identities.push([filePath, before.stamp])
+      identities.push([filePath, before.stamp, sourceProjection(source, filePath, before.stamp)])
     }
     this.checkpoint()
     if (!configurationCurrent()) return this.rejectObservation("configuration-changed")
@@ -257,9 +307,9 @@ export class TypeScriptResidentReferenceState {
 
   /** Immutable observed inputs join the same uncached final fence as configuration witnesses. */
   private diskInputsCurrent(observation: ResidentObservation): boolean {
-    for (const [filePath, stamp] of observation.diskIdentities) {
+    for (const [filePath, stamp, projection] of observation.diskIdentities) {
       this.checkpoint()
-      if (observedSourceIdentity(filePath, stamp, this.checkpoint, this.prepared?.directories)?.stamp !== stamp) {
+      if (observedSourceIdentity(filePath, stamp, this.checkpoint, this.prepared?.directories, projection)?.stamp !== stamp) {
         this.observation = undefined
         this.reject("admit", "disk-source-changed", filePath)
         return false
@@ -279,6 +329,15 @@ export class TypeScriptResidentReferenceState {
     try { this.onFailure?.({ stage, reason, ...(sourcePath ? { sourcePath } : {}) }) }
     catch { /* Optional evidence cannot change complete fallback or admission. */ }
   }
+}
+
+/** One current original-stamp projection per live SourceFile, never a validity answer. */
+function sourceProjection(source: ts.SourceFile, file: string, stamp: string): SourceIdentityProjection | undefined {
+  const known = identityProjections.get(source)
+  if (known?.file === file && known.stamp === stamp) return known.projection
+  const projection = sourceIdentityProjection(file, stamp)
+  identityProjections.set(source, { file, stamp, projection })
+  return projection
 }
 
 function inputsFor(
@@ -308,6 +367,7 @@ function inputsFor(
     [...aliases].sort((left, right) => left[0].localeCompare(right[0])), rootPaths, sdkPaths,
   ]))
   return {
+    generation,
     directories: workspace[WORKSPACE_SOURCE_DIRECTORIES],
     signature, owner: JSON.stringify([path.resolve(workspace.rootPath), workspace.canonicalRootId,
       workspace.typeEngineResetEpoch, workspace.contentRevision]), roots: rootPaths, aliases, documents,

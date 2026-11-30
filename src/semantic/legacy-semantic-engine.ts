@@ -1,3 +1,5 @@
+import { runPrepareRenameQuery, runRenameQuery } from "./rename-query.js"
+import { runCodeActions, runCodeActionResolve } from "./code-action-query.js"
 import { trySourceLocalNavigation } from "./source-local-navigation.js"
 import { SourceReferenceOwner } from "./references/source-reference-owner.js"
 import type { SemanticWorkerReferencesArgs } from "./worker-protocol.js"
@@ -190,14 +192,8 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   async implementations(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.position, true)
-    const value = prepared.engine.implementations(prepared.position).map((target) => ({
-      uri: pathToFileURL(target.path).href,
-      range: toPublicRange(target.range),
-    }))
-    return { documentVersion: query.document.version, value }
+    return runNavigationQuery("implementations", query, { sync: () => this.sync(query.document),
+      prepare: scope => this.prepare(query.document, query.position, scope) })
   }
 
   async references(
@@ -251,46 +247,14 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     )
   }
 
-  async prepareRename(
-    query: SemanticQuery,
-  ): Promise<VersionedSemanticResult<SemanticPrepareRenameOutcome>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.position, true)
-    const result = prepared.engine.prepareRename(prepared.position)
-    return {
-      documentVersion: query.document.version,
-      value: result.status === "ready"
-        ? {
-            status: "ready",
-            range: toPublicRange(result.range),
-            placeholder: result.placeholder,
-          }
-        : result,
-    }
+  async prepareRename(query: SemanticQuery): Promise<VersionedSemanticResult<SemanticPrepareRenameOutcome>> {
+    return runPrepareRenameQuery(query, { sync: () => this.sync(query.document),
+      prepare: () => this.prepare(query.document, query.position, true) })
   }
 
-  async rename(
-    query: SemanticRenameQuery,
-  ): Promise<VersionedSemanticResult<SemanticRenameOutcome>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.position, true)
-    const result = prepared.engine.rename(prepared.position, query.newName)
-    return {
-      documentVersion: query.document.version,
-      value: result.status === "complete"
-        ? {
-            status: "complete",
-            edits: result.edits.map((edit) => ({
-              uri: pathToFileURL(edit.path).href,
-              range: toPublicRange(edit.range),
-              newText: edit.newText,
-              expectedVersion: edit.expectedVersion,
-            })),
-          }
-        : result,
-    }
+  async rename(query: SemanticRenameQuery): Promise<VersionedSemanticResult<SemanticRenameOutcome>> {
+    return runRenameQuery(query, { sync: () => this.sync(query.document),
+      prepare: () => this.prepare(query.document, query.position, true) })
   }
 
   async documentSymbols(
@@ -342,68 +306,74 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   async prepareCallHierarchy(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticCallHierarchyPrepareOutcome>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.position)
-    const result = prepared.engine.prepareCallHierarchy(prepared.position)
-    return {
-      documentVersion: query.document.version,
-      value: result.status === "complete"
-        ? {
-            status: "complete",
-            items: result.items.map(toPublicCallHierarchyItem),
-          }
-        : result,
-    }
+    return withSynchronousInputPreparation<VersionedSemanticResult<SemanticCallHierarchyPrepareOutcome>>(() => {
+      assertActive(query.signal)
+      this.sync(query.document)
+      const prepared = this.prepare(query.document, query.position)
+      const result = prepared.engine.prepareCallHierarchy(prepared.position)
+      return {
+        documentVersion: query.document.version,
+        value: result.status === "complete"
+          ? {
+              status: "complete",
+              items: result.items.map(toPublicCallHierarchyItem),
+            }
+          : result,
+      }
+    })
   }
 
   async outgoingCalls(
     query: SemanticCallHierarchyItemQuery,
   ): Promise<SemanticCallHierarchyOutgoingOutcome> {
-    assertActive(query.signal)
-    const prepared = this.prepareCallHierarchySource(
-      query.source,
-      query.item.selectionRange.start,
-    )
-    const result = prepared.engine.outgoingCalls(
-      prepared.position,
-      toLegacyCallHierarchyItem(query.item),
-    )
-    return result.status === "complete"
-      ? {
-          status: "complete",
-          calls: result.calls.map((call) => ({
-            to: toPublicCallHierarchyItem(call.to),
-            fromRanges: call.fromRanges.map(toPublicRange),
-          })),
-        }
-      : result
+    return withSynchronousInputPreparation<SemanticCallHierarchyOutgoingOutcome>(() => {
+      assertActive(query.signal)
+      const prepared = this.prepareCallHierarchySource(
+        query.source,
+        query.item.selectionRange.start,
+      )
+      const result = prepared.engine.outgoingCalls(
+        prepared.position,
+        toLegacyCallHierarchyItem(query.item),
+      )
+      return result.status === "complete"
+        ? {
+            status: "complete",
+            calls: result.calls.map((call) => ({
+              to: toPublicCallHierarchyItem(call.to),
+              fromRanges: call.fromRanges.map(toPublicRange),
+            })),
+          }
+        : result
+    })
   }
 
   async incomingCalls(
     query: SemanticCallHierarchyItemQuery,
   ): Promise<SemanticCallHierarchyIncomingOutcome> {
-    assertActive(query.signal)
-    const membershipFailure = prepareIncomingCallMembership(this.documents, query.source.workspaceRootUri)
-    if (membershipFailure) return membershipFailure
-    const prepared = this.prepareCallHierarchySource(
-      query.source,
-      query.item.selectionRange.start,
-      true,
-    )
-    const result = prepared.engine.incomingCalls(
-      prepared.position,
-      toLegacyCallHierarchyItem(query.item),
-    )
-    return result.status === "complete"
-      ? {
-          status: "complete",
-          calls: result.calls.map((call) => ({
-            from: toPublicCallHierarchyItem(call.from),
-            fromRanges: call.fromRanges.map(toPublicRange),
-          })),
-        }
-      : result
+    return withSynchronousInputPreparation<SemanticCallHierarchyIncomingOutcome>(() => {
+      assertActive(query.signal)
+      const membershipFailure = prepareIncomingCallMembership(this.documents, query.source.workspaceRootUri)
+      if (membershipFailure) return membershipFailure
+      const prepared = this.prepareCallHierarchySource(
+        query.source,
+        query.item.selectionRange.start,
+        true,
+      )
+      const result = prepared.engine.incomingCalls(
+        prepared.position,
+        toLegacyCallHierarchyItem(query.item),
+      )
+      return result.status === "complete"
+        ? {
+            status: "complete",
+            calls: result.calls.map((call) => ({
+              from: toPublicCallHierarchyItem(call.from),
+              fromRanges: call.fromRanges.map(toPublicRange),
+            })),
+          }
+        : result
+    })
   }
 
   async foldingRanges(
@@ -433,63 +403,14 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     })
   }
 
-  async codeActions(
-    query: SemanticCodeActionQuery,
-  ): Promise<VersionedSemanticResult<SemanticCodeAction[]>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.range.start)
-    const value = prepared.engine
-      .codeActions(prepared.position, toLegacyRange(query.range))
-      .map((action) => ({
-        title: action.title,
-        kind: action.kind,
-        diagnostic: {
-          range: toPublicRange(action.diagnostic.range),
-          severity: action.diagnostic.severity,
-          code: action.diagnostic.code,
-          message: action.diagnostic.message,
-          source: "arkts" as const,
-        },
-        fingerprint: action.fingerprint,
-      }))
-    return { documentVersion: query.document.version, value }
+  async codeActions(query: SemanticCodeActionQuery): Promise<VersionedSemanticResult<SemanticCodeAction[]>> {
+    return runCodeActions(query, { sync: () => this.sync(query.document),
+      prepare: position => this.prepare(query.document, position) })
   }
 
-  async resolveCodeAction(
-    query: SemanticCodeActionResolveQuery,
-  ): Promise<VersionedSemanticResult<SemanticResolvedCodeAction | null>> {
-    assertActive(query.signal)
-    this.sync(query.document)
-    const prepared = this.prepare(query.document, query.action.diagnostic.range.start)
-    const action = prepared.engine.resolveCodeAction(
-      prepared.position,
-      toLegacyRange(query.action.diagnostic.range),
-      query.action.fingerprint,
-    )
-    return {
-      documentVersion: query.document.version,
-      value: action
-        ? {
-            title: action.title,
-            kind: action.kind,
-            diagnostic: {
-              range: toPublicRange(action.diagnostic.range),
-              severity: action.diagnostic.severity,
-              code: action.diagnostic.code,
-              message: action.diagnostic.message,
-              source: "arkts",
-            },
-            fingerprint: action.fingerprint,
-            edits: action.edits.map((edit) => ({
-              uri: pathToFileURL(edit.path).href,
-              range: toPublicRange(edit.range),
-              newText: edit.newText,
-              expectedVersion: edit.expectedVersion,
-            })),
-          }
-        : null,
-    }
+  async resolveCodeAction(query: SemanticCodeActionResolveQuery): Promise<VersionedSemanticResult<SemanticResolvedCodeAction | null>> {
+    return runCodeActionResolve(query, { sync: () => this.sync(query.document),
+      prepare: position => this.prepare(query.document, position) })
   }
 
   async signatureHelp(
@@ -536,13 +457,13 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   private completionPorts(query: Pick<SemanticQuery, "document" | "signal">): CompletionPorts {
     return {
       sync: () => this.sync(query.document), checkpoint: () => assertActive(query.signal),
-      operationScoped: () => this.engines.hasOperationScopes(toFilePath(query.document.workspaceId)),
+      operationScoped: () => this.engines.hasOperationScopes(toFilePath(query.document.workspaceId), toFilePath(query.document.uri)),
       hasGroups: () => this.engines.hasSemanticGroups(toFilePath(query.document.workspaceId)),
       membershipComplete: () => this.documents.membershipFor(toFilePath(query.document.workspaceId)!).status === "complete",
       runtime: { projectRootProfile: this.interactiveProjectRootProfile, memberCompletionProjectRootProfile: this.memberCompletionProjectRootProfile,
         autoImportProjectRootProfile: this.autoImportProjectRootProfile, autoImportBatchRootLimit: this.autoImportBatchRootLimit,
         autoImportTrimBetweenBatches: this.autoImportTrimBetweenBatches },
-      prepare: (...args) => this.prepare(...args),
+      prepare: (...args) => this.prepare(...args, "query-inputs"),
     }
   }
 
@@ -552,7 +473,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     includeWorkspaceFiles: boolean | "definition-fallback" = false,
     projectRootProfile = this.interactiveProjectRootProfile,
     additionalSemanticRoots: readonly string[] = [],
-    certifyReadiness = true,
+    certifyReadiness: boolean | "query-inputs" = true,
   ) {
     return prepareInteractiveContext(this.documents, this.engines, this.projects, document, position,
       { includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots, certifyReadiness })

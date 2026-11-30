@@ -116,8 +116,10 @@ test("module groups retain dependency Programs across A B C A and global scans w
       }
     }
     assert.ok(samples.every(Boolean), "observe native compiler Program statistics for each actual definition")
-    assert.deepEqual(samples.map(row => row.programProjectRootFiles), [3, 4, 3, 3, 3, 4],
-      "each module includes its own sources and shared dependency, excluding the unrelated module")
+    assert.deepEqual(samples.map(row => row.programProjectRootFiles), [1, 1, 1, 1, 1, 1],
+      "only the query is an explicit root; dependencies are loaded through actual imports")
+    t.diagnostic(JSON.stringify(samples.map(row=>({roots:row.programProjectRootFiles,files:row.programProjectFiles,sequence:row.programSequence}))))
+    assert.deepEqual(samples.map(row=>row.programProjectFiles),[3,3,3,2,3,3])
     assert.notEqual(samples[0].programSequence, samples[1].programSequence)
     assert.equal(samples[0].programSequence, samples[2].programSequence, "returning to A reuses its prepared Program")
     assert.equal(samples[2].programSequence, samples[4].programSequence, "global scans and C admission preserve recent A")
@@ -267,14 +269,16 @@ test("default member completion keeps its stable module scope, ambient augmentat
       for (const label of ["aMarker", "ambient", "augmented"]) {
         assert.ok(items.some(item => item.label === label), `preserve complete member ${label}`)
       }
-      assert.equal(events().filter(row => row.event === "completion.program.complete").at(-1)?.programProjectRootFiles, 4,
-        "the module and both ambient declarations are roots; the two unrelated B files are excluded")
+      assert.equal(events().filter(row => row.event === "completion.program.complete").at(-1)?.programProjectRootFiles, 3,
+        "the query and both ambient declarations are roots; LocalA is an actual imported dependency")
+      assert.equal(events().filter(row => row.event === "completion.program.complete").at(-1)?.programProjectFiles, 4,
+        "both ambient declarations and the actual imported class remain in the Program")
       const item = items.find(candidate => candidate.label === "aMarker")
       const resolved = await session.request("completionItem/resolve", item)
       assert.equal(resolved.error, undefined, JSON.stringify(resolved))
       assert.equal(resolved.result.detail, "(property) LocalA.aMarker: number")
       assert.deepEqual(resolved.result.data, item.data, "resolve preserves its server-owned handle")
-      assert.equal(events().filter(row => row.event === "completion.resolve.program.complete").at(-1)?.programProjectRootFiles, 4,
+      assert.equal(events().filter(row => row.event === "completion.resolve.program.complete").at(-1)?.programProjectRootFiles, 3,
         "member resolve must use the same stable module and ambient scope as its list")
     }
     await complete()
@@ -370,7 +374,7 @@ test("group deltas retain actual cross-root compiler dependencies beyond the del
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.deepEqual(first.result, expected(0))
     const observed = events().filter(row => row.event === "semantic.definition.complete").at(-1)
-    assert.equal(observed.programProjectRootFiles, 271)
+    assert.equal(observed.programProjectRootFiles, 1)
     assert.equal(observed.programProjectFiles, 272, "the compiler really loaded the B dependency outside A's roots")
     t.diagnostic(JSON.stringify({ actualProjectFiles: observed.programProjectFiles,
       compilerRootFiles: observed.programProjectRootFiles, rawTextWindowLimit: 256 }))
@@ -437,6 +441,7 @@ test("compiler input metadata overflow revokes group exclusions instead of treat
       .trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.roots.includes(path.join(workspace, query))
         && !row.roots.includes(path.join(workspace, other))).length
     const before = checks()
+    fs.writeFileSync(path.join(directory, "release-group-source-read-failure"), "release")
     write(other, "export const unused = 2\n")
     watch(other)
     const response = await define(query, text, "Marker")
@@ -462,9 +467,11 @@ test("a transient group source read failure recovers on the next witnessed same-
     const complete = () => session.request("textDocument/completion", { textDocument: { uri: uri(query) },
       position: positionAt(text, text.indexOf("recovered.") + "recovered.".length), context: { triggerKind: 1 } })
     const first = await complete()
-    assert.equal(first.error, undefined, JSON.stringify(first))
+    assert.equal(first.error?.code, -32803, JSON.stringify(first))
+    assert.equal(first.result, undefined, "a failed required source cannot yield an incomplete success")
     const labels = response => (Array.isArray(response.result) ? response.result : response.result.items).map(item => item.label)
-    assert.ok(!labels(first).includes("restoredMember"), "the failed group input is actually missing before recovery")
+
+    fs.writeFileSync(path.join(directory, "release-group-source-read-failure"), "release")
     write(other, "export const unused = 2\n")
     watch(other)
     const recovered = await complete()

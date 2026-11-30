@@ -115,6 +115,8 @@ export function runLanguageServer(services?: LanguageServerServices): void {
   })
   const completionHandlers = registerCompletionHandlers({ connection, documents, semantic, requests, assertRunning })
   const diagnostics = createDocumentDiagnostics({
+    onForegroundYield: (uri, rootUri, documentVersion) =>
+      logger.info("diagnostics.foreground.yield", { uri, rootUri, documentVersion }),
     onWorkspaceRefresh: (workspaceCount, documentCount) =>
       logger.info("diagnostics.project.refresh.scheduled", { workspaceCount, documentCount }),
     connection,
