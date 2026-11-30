@@ -24,7 +24,6 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/scope-role-delta.test.mjs",
       "tests/project-membership-fact-delta.test.mjs",
       "tests/overlay-document-map.test.mjs",
-      "tests/document-cache-transaction.test.mjs",
       "tests/typed-source-observation.test.mjs",
       "tests/final-source-observation.test.mjs",
       "tests/configuration-fact-comparison.test.mjs",

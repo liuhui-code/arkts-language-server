@@ -92,3 +92,9 @@ node --test --test-concurrency=1 tests/document-cache-transaction.test.mjs
 规模复跑参数与完整逐请求记录见run-admission-final-series.py、run-clean-benchmark.py、configured-timing.test.mjs、fixture-observations.mjs及每场identity/actions/transport/logs/resources；普通计时无Program/parse/root数量探针。Program1/3/20004数量是此前独立诊断观察，不冒充本次普通场的构建数。
 
 本轮已完成补全范围及正确性修复与最终验证；仍有20004源重复详情约915ms、全局引用资格长尾、真实Photos/API20输入差异、30K/UI/Windows及正式耐久未验收。不能从合成20K三轮PASS推断所有大项目或长时运行已解决。
+
+## PR122集成收尾
+
+2026-11-30：提交b3818f0后检查发现测试注册表501行。将新增document-cache-transaction测试登记移至已有workspace-cache-test-entries模块，主清单回到500行；399条登记、161个unit及全部层归属/断言不变。此项仅整理测试归属，产品源码和运行产物未变。改前特征回归10/10、改后同10/10通过；此前2933全量证明原冻结输入，新测试清单版本由PR CI重新执行，不能声称哈希仍与旧清单完全相同。
+
+超500行迁移债完整列为typescript-language-service2803（父2851）、document-store1495（父1515）、semantic-worker-supervisor675（父682），均净减少且已抽取职责；此前只列前两项不代表第三项已清零。其他改动手写源码/测试均不超过500行。PR与合并结果以GitHub实际记录为准；未部署日常Zed。
