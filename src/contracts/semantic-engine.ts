@@ -393,6 +393,7 @@ export interface SemanticEnginePort {
   onWillRunForegroundQuery?(listener: (diagnosis: ForegroundDiagnosticDemand) => void): () => void
   /** Successful physical replacement and input replay; not proof of semantic readiness. */
   onDidRecover?(listener: () => void): () => void
+  onDidPrepareProject?(listener: (rootUri: string) => void): () => void
   initializeProject?(query: Omit<SemanticReadinessQuery, "prepare">): Promise<SemanticReadinessReport>
   semanticReadiness?(query: SemanticReadinessQuery): Promise<SemanticReadinessReport>
   configureProject?(selection: unknown): void

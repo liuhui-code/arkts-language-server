@@ -5,9 +5,11 @@ import test from "node:test"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-test("final configuration borrows only completed original observations and retains raw fallback when not yet completed",
+for (const owned of [false, true]) test(`final configuration ${owned ? "owned scope" : "legacy"} borrows only completed original observations and retains raw fallback`,
   { timeout: 30_000 }, async t => {
     const { f, folder, main, sourceRoot } = createSdkPartialScopeFixture(t, undefined, {
+      ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
+      ARKTS_TEST_SCOPE_INPUT_OWNER: owned ? "owned" : "legacy",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-configuration-handoff.cjs"))}` })
     for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `import "./Box"\nimport "./Unused${(i + 1) % 96}"\nexport const value${i} = ${i}\n`)
@@ -33,8 +35,8 @@ test("final configuration borrows only completed original observations and retai
     assert.equal(queries.length, 2)
     for (const row of queries) {
       assert.equal(row.finalCalls, 96)
-      assert.equal(row.eligible, 0, "the original query observer order must not be moved just to enable sharing")
-      assert.equal(row.leafReads, 192, "without an already-completed original member proof both raw sides remain")
+      assert.equal(row.eligible, owned ? 96 : 0, "only an already-completed original member proof can supply the first side")
+      assert.equal(row.leafReads, owned ? 96 : 192, "the owned consumer retains the later raw side; the legacy observer retains both")
     }
     assert.equal((await f.session.close()).exit.code, 0)
   })

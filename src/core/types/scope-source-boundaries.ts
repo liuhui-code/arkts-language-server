@@ -10,7 +10,8 @@ export class ScopeSourceBoundaries {
   private readonly references = new Map<string, number>()
   private readonly pending = new Set<string>()
   revision = 0
-  constructor(private readonly boundary: ModuleBoundary, private readonly checkpoint: () => void) {}
+  constructor(private readonly boundary: ModuleBoundary, private readonly checkpoint: () => void,
+    private readonly scopeDomain?: () => object | undefined) {}
 
   /** Reused edges still own their original containing-file proof. */
   retain(file: string, script: boolean): boolean {
@@ -28,8 +29,11 @@ export class ScopeSourceBoundaries {
     const value = qualified ? relativeModuleBoundaryFromPhysical(file, origin.physicalPath, this.boundary)
       : witness.observePath(this.boundary.rootPath, () => witness.observeResolutionPath(file,
         () => relativeModuleBoundary(file, script, this.boundary), this.checkpoint))
-    const freshness = witness.freshness(this.checkpoint, "capture")
-    const entry = { script, value, current: () => freshness?.() === true }
+    let entry: Boundary | undefined
+    const ownedDomain = () => entry && this.references.has(file) && this.entries.get(file) === entry
+      ? this.scopeDomain?.() : undefined
+    const freshness = witness.freshness(this.checkpoint, "capture-scope", this.scopeDomain, ownedDomain)
+    entry = { script, value, current: () => freshness?.() === true }
     this.entries.set(file, entry); this.pending.add(file)
     this.revision++
     return entry

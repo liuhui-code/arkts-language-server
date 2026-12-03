@@ -1,3 +1,4 @@
+import { committedInputsForProducer } from "../../project/committed-query-inputs.js"
 import fs from "node:fs"
 import { retainPendingRegularSourceObservation, retainValidationSourceDirectories, validateRequestInput } from "../../project/request-input-validation.js"
 import path from "node:path"
@@ -6,6 +7,10 @@ import type { ProjectFileSetCacheEntry } from "./project-membership-catalog.js"
 import type { SemanticOperationControl } from "./document-store.js"
 import type { WorkspaceNamespaceWitness } from "./workspace-source-enumerator.js"
 import { MAX_DISK_SNAPSHOT_BYTES, sourceStatIdentity } from "./workspace-disk-source.js"
+import { registerScopeSourceDerivation } from "../../project/scope-source-derivation.js"
+
+const nativeProofs = new WeakSet<CompleteMembershipProof>()
+export function isNativeCompleteMembershipProof(proof: CompleteMembershipProof): boolean { return nativeProofs.has(proof) }
 
 export interface CompleteMembershipProof {
   readonly invalidated: boolean
@@ -55,6 +60,8 @@ function proofFromEvidence(evidence: MembershipEvidence): CompleteMembershipProo
   let invalidated = false
   const reject = () => { invalidated = true; return false }
   const matchesCatalog = (current: ProjectFileSetCacheEntry, control: SemanticOperationControl) => {
+    const committed = committedInputsForProducer(complete)
+    if (committed) return committed.member === current && committed.revision === current.revision && committed.current()
     if (current.status !== "complete" || current.paths.length !== paths.length
       || current.diskIdentities.size !== tokens.size) return false
     for (let index = 0; index < paths.length; index++) {
@@ -72,7 +79,11 @@ function proofFromEvidence(evidence: MembershipEvidence): CompleteMembershipProo
     return proof && entries ? { physicalPath: proof.physicalPath, names: entries.entries, current: proof.current,
       bytes: 512 + 2 * (proof.path.length + proof.physicalPath.length) + entries.bytes } : undefined
   }
-  return { get invalidated() { return invalidated }, invalidate() { invalidated = true }, matchesCatalog, directory,
+  registerScopeSourceDerivation(directory, plan => !invalidated
+    && names.get(plan.parent)?.physicalPath === plan.physicalParent
+    && (plan.stamp[2] & fs.constants.S_IFMT) === fs.constants.S_IFREG
+    && tokens.get(plan.file) === plan.membershipToken)
+  const complete: CompleteMembershipProof = { get invalidated() { return invalidated }, invalidate() { invalidated = true }, matchesCatalog, directory,
     renew(current, changedPaths, control) {
       if (invalidated || current.status !== "complete" || current.paths.length !== paths.length
         || current.diskIdentities.size !== tokens.size || !changedPaths.length) return undefined
@@ -96,6 +107,8 @@ function proofFromEvidence(evidence: MembershipEvidence): CompleteMembershipProo
     if (invalidated) return false
     const valid = validateRequestInput(owner, 0, current.revision, () => {
       if (invalidated) return false
+      const committed = committedInputsForProducer(complete)
+      if (committed) return committed.member === current && committed.revision === current.revision && committed.current()
       try {
         control.checkpoint()
         const activeOverlays = new Set(overlays)
@@ -123,4 +136,6 @@ function proofFromEvidence(evidence: MembershipEvidence): CompleteMembershipProo
     if (valid) retainValidationSourceDirectories(owner, directory)
     return valid
   } }
+  nativeProofs.add(complete)
+  return complete
 }

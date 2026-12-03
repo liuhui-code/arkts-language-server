@@ -1,6 +1,6 @@
 import type ts from "typescript"
 import type { SemanticWorkspaceView } from "../workspace/document-store.js"
-import { validateRequestInput } from "../../project/request-input-validation.js"
+import { consumeScopeValidationInputs, validateRequestInput } from "../../project/request-input-validation.js"
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
 
 /** Worker-local proof; never accepted as authority by the serialized protocol. */
@@ -11,6 +11,7 @@ export interface OperationScopeProof {
   readonly projected: boolean
   readonly nativePackageBaseline?: ReadonlyMap<string, string>
   readonly fallbackRoots: readonly string[]
+  readonly validationDomain?: object
   fallback(): void
 }
 export type ScopedWorkspace = SemanticWorkspaceView & { readonly [OPERATION_SCOPE]?: OperationScopeProof }
@@ -54,6 +55,7 @@ export function assertCurrentOperationScope(workspace: SemanticWorkspaceView, op
   const proof = (workspace as ScopedWorkspace)[OPERATION_SCOPE]
   if (proof && (proof.options !== JSON.stringify(options)
     || !validateRequestInput(proof, 0, 0, () => proof.current(), "membership-consumer"))) throw new SemanticInputUnavailableError()
+  if (proof) consumeScopeValidationInputs(proof, proof.validationDomain)
 }
 
 /** Primitive metadata only, detached from the baseline Program/AST lifetime. */

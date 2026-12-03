@@ -182,7 +182,7 @@ for (const profile of [undefined, "current"]) {
 for (const notify of [false, true]) {
   test(`operation scope refreshes an unrelated external module becoming global (watched=${notify})`,
     { timeout: 30_000 }, async t => {
-      const { f, folder, sourceRoot, main } = scopeFixture(t)
+      const { f, folder, sourceRoot, main } = scopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: notify ? undefined : "strict-disk" })
       await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
       await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
       const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("Box") + 1) }
@@ -209,7 +209,7 @@ for (const notify of [false, true]) {
 
 test("a negative global-role proof changed inside the actual compiler query rejects publication and recovers",
   { timeout: 30_000 }, async t => {
-    const { f, folder, main, sourceRoot, augmentation } = scopeFixture(t, undefined, {
+    const { f, folder, main, sourceRoot, augmentation } = scopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/operation-scope-final-mutation.cjs"))}` })
     for (let i = 96; i < 600; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), "export {}\n")
     fs.writeFileSync(path.join(sourceRoot, "ZZNegative.ts"), "export {}\n")
@@ -439,9 +439,9 @@ test("SDK-partial scope recovers after a watched module manifest change without 
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 
-test("automatic ambient type packages alone do not force a full SDK-partial semantic unit",
+for (const notify of [true, false]) test(`automatic ambient type packages alone do not force a full SDK-partial semantic unit (watched=${notify})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = scopeFixture(t)
+    const { f, folder, sourceRoot, main } = scopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: notify ? undefined : "strict-disk" })
     const dir = path.join(f.workspace, "node_modules/@types/scope-ambient")
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@types/scope-ambient", version: "1.0.0", types: "index.d.ts" }))
@@ -472,6 +472,8 @@ test("automatic ambient type packages alone do not force a full SDK-partial sema
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
     for (const [body, expected] of [['import { NativeOnly } from "scope-native"\nexport const native = new NativeOnly()\n', 101], ["export {}\n", 5]]) {
       fs.writeFileSync(path.join(sourceRoot, "Unused0.ts"), body)
+      if (notify) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+        params: { changes: [{ uri: f.uri(`${folder}/Unused0.ts`), type: 2 }] } })
       let changed = await f.session.request("textDocument/definition", params)
       if (changed.error?.code === -32803) changed = await f.session.request("textDocument/definition", params)
       assert.equal(changed.error, undefined, JSON.stringify(changed))

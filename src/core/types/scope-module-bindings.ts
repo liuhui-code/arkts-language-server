@@ -39,8 +39,9 @@ export class ScopeModuleBindings {
   private sourceOrigin: ((file: string) => SourceReadOrigin | undefined) | undefined
   private readonly boundaries: ScopeSourceBoundaries
   get inputRevision(): number { return this.lookupRevision }
-  constructor(private readonly env: ScopeDependencyEnvironment, private readonly checkpoint: () => void) {
-    this.boundaries = new ScopeSourceBoundaries(env.boundary, checkpoint)
+  constructor(private readonly env: ScopeDependencyEnvironment, private readonly checkpoint: () => void,
+    private readonly scopeDomain?: () => object | undefined) {
+    this.boundaries = new ScopeSourceBoundaries(env.boundary, checkpoint, scopeDomain)
   }
 
   /** Publish metadata authority before the graph's current-node fast path. The
@@ -124,7 +125,10 @@ export class ScopeModuleBindings {
     // This witness has finished loading and is never reset or extended in place.
     // Retain its validator, not its boolean result: each call still observes the
     // live owner/facts and registers the original epoch in the final input union.
-    const freshness = witness.freshness(this.checkpoint, "capture")
+    let entry: CachedBinding | undefined
+    const ownedDomain = () => entry && !entry.opaque && this.references.has(entry)
+      && this.entries.get(key) === entry ? this.scopeDomain?.() : undefined
+    const freshness = witness.freshness(this.checkpoint, "capture-scope", this.scopeDomain, ownedDomain)
     // This entry's witness/dependency/lookup sets are closed after resolution.
     // Only replacement of the dynamic overlay/script authority can change their
     // composition. Unrelated cache insertions still version the graph, not this
@@ -140,7 +144,7 @@ export class ScopeModuleBindings {
       for (const dependency of dependencies.values()) if (!dependency.current()) return false
       return true
     })
-    const entry: CachedBinding = { sdkNames: [...dependencies.keys()], file: value?.resolvedFileName,
+    entry = { sdkNames: [...dependencies.keys()], file: value?.resolvedFileName,
       native: (value as ts.ResolvedModuleFull | undefined)?.packageId !== undefined,
       opaque: !current(), current }
     this.owners.set(entry, { key, sdkNames: entry.sdkNames })

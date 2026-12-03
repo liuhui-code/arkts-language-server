@@ -5,9 +5,9 @@ import test from "node:test"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-test("unchanged dependency proof owners reuse validator functions without caching their validity",
+for (const consistency of [undefined, "strict-disk"]) test(`unchanged dependency proof owners reuse validator functions with current inputs (${consistency ?? "snapshot"})`,
   { timeout: 40_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-validator-factories.cjs"))}` })
     for (let i = 0; i < 32; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), 'import "./Box"\nexport {}\n')
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
@@ -27,17 +27,26 @@ test("unchanged dependency proof owners reuse validator functions without cachin
     assert.equal(rows.filter(row => row.method === "typeDefinitions").at(-1)?.factories, 0,
       "an unchanged owner must not allocate another validator at every proof visit")
     fs.writeFileSync(path.join(sourceRoot, "Global.ets"), "class ReplacedGlobal { selected: number = 1 }\n")
+    if (consistency === undefined) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 2 }] } })
     const changed = await f.session.request("textDocument/typeDefinition", params)
     assert.notDeepEqual(changed.result, first.result, "silent disk changes still invalidate original input evidence")
     if (changed.error) assert.equal(changed.error.code, -32803, JSON.stringify(changed))
     else assert.deepEqual(changed.result, [])
     fs.writeFileSync(path.join(sourceRoot, "Global.ets"), "class GlobalThing { selected: number = 1 }\n")
+    if (consistency === undefined) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 2 }] } })
     const restored = await f.session.request("textDocument/typeDefinition", params)
-    assert.equal(restored.error?.code, -32803, JSON.stringify(restored))
-    assert.equal(restored.result, undefined, "the second silent replacement also ends its original request")
-    const retry = await f.session.request("textDocument/typeDefinition", params)
-    assert.equal(retry.error, undefined, JSON.stringify(retry))
-    assert.deepEqual(retry.result, first.result)
+    if (consistency === "strict-disk") {
+      assert.equal(restored.error?.code, -32803, JSON.stringify(restored))
+      assert.equal(restored.result, undefined, "the second silent replacement also ends its original request")
+      const retry = await f.session.request("textDocument/typeDefinition", params)
+      assert.equal(retry.error, undefined, JSON.stringify(retry))
+      assert.deepEqual(retry.result, first.result)
+    } else {
+      assert.equal(restored.error, undefined, JSON.stringify(restored))
+      assert.deepEqual(restored.result, first.result)
+    }
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 
@@ -114,7 +123,7 @@ test("cold binding metadata uses the original containing-source read instead of 
 
 test("shared resolution owners compose their registered query inputs once while retaining independent final checks",
   { timeout: 40_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/binding-proof-composition-count.cjs"))}` })
     for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), 'import "./Box"\nexport {}\n')
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
@@ -169,7 +178,7 @@ test("initial interleaved module discovery does not recompose an unchanged share
 
 test("a shared final binding walk rejects lookup authority replaced during its first consumer and recovers",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/binding-input-authority-drift.cjs"))}` })
     for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), 'import "./Box"\nexport {}\n')
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })

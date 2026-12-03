@@ -1,3 +1,4 @@
+import { isCommittedQuery } from "./committed-query-inputs.js"
 import { lookupIdentity } from "./configuration-lookup-identity.js"
 export { retainedInputFactsCurrent } from "./retained-input-facts.js"
 import type { RetainedInputFact } from "./retained-input-facts.js"
@@ -7,11 +8,12 @@ import path from "node:path"
 import { configurationSourcePlan, type ConfigurationSourcePlan } from "./configuration-source-plan.js"
 import { configurationSourceIdentity } from "./configuration-source-identity.js"
 import { requestConfigurationIdentity, requestQueryConfigurationIdentity, validateRequestInput, compareRetainedConfigurationFacts, type ConfigurationInputIdentity, type ConfigurationValidationIdentity } from "./request-input-validation.js"
+import { scopeSourceDerivationCurrent } from "./scope-source-derivation.js"
 
 // Failure details are bounded; actual load-owned evidence is required state, not an evictable cache.
 const MAX_NAMESPACE_FAILURE_DETAILS = 4096
 
-export type ConfigurationFreshnessMode = "validate" | "capture"
+export type ConfigurationFreshnessMode = "validate" | "capture" | "capture-scope"
 type FactEntries = readonly (readonly [string, string])[]
 
 export interface RetainedConfigurationProof {
@@ -310,7 +312,8 @@ export class LoadedConfigurationWitness {
   }
 
   /** Loaded facts stay fixed; final observations never inherit query-phase observations. */
-  freshness(checkpoint: () => void, mode: ConfigurationFreshnessMode = "validate"): (() => boolean) | undefined {
+  freshness(checkpoint: () => void, mode: ConfigurationFreshnessMode = "validate",
+    scopeDomain?: () => object | undefined, committedScopeDomain?: () => object | undefined): (() => boolean) | undefined {
     if (!this.ownerCurrent() || this.failedSourceReads.size || this.unprovable && !this.namespaceOnlyFailure) return undefined
     const resetEpoch = this.resetEpoch
     const scan = (): boolean => {
@@ -331,6 +334,7 @@ export class LoadedConfigurationWitness {
         let stale: string[] | undefined = this.namespaceFailures.size ? [...this.namespaceFailures] : undefined
         for (const [filePath, identity] of identities) {
           checkpoint()
+          if (mode === "capture-scope" && scopeSourceDerivationCurrent(this.sourcePlan(identity))) continue
           const current = requestConfigurationIdentity(filePath, false, identity, () =>
             configurationSourceIdentity(filePath, () => lookupIdentity(filePath), checkpoint, this.sourcePlan(identity)))
           if (current?.identity !== identity) {
@@ -340,6 +344,7 @@ export class LoadedConfigurationWitness {
         }
         for (const [filePath, identity] of pathIdentities) {
           checkpoint()
+          if (mode === "capture-scope" && scopeSourceDerivationCurrent(this.sourcePlan(identity))) continue
           const current = requestConfigurationIdentity(filePath, true, identity, () =>
             configurationSourceIdentity(filePath, () => lookupIdentity(filePath, true), checkpoint, this.sourcePlan(identity)))
           if (current?.identity !== identity) {
@@ -366,9 +371,11 @@ export class LoadedConfigurationWitness {
       checkpoint()
       if (!this.ownerCurrent() || this.failedSourceReads.size || this.resetEpoch !== resetEpoch
         || this.unprovable && !this.namespaceOnlyFailure) return false
-      return validateRequestInput(this, resetEpoch, this.revision, scan)
+      return validateRequestInput(this, resetEpoch, this.revision, scan, undefined,
+        mode === "capture-scope" ? isCommittedQuery() && committedScopeDomain
+          ? committedScopeDomain : scopeDomain?.() : undefined)
     }
-    return mode === "capture" ? current : current() ? current : undefined
+    return mode !== "validate" ? current : current() ? current : undefined
   }
 
   /** The keys are existing load-owned facts; reset, retirement and actual reload

@@ -9,6 +9,14 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
   const source = path.join(directory, "workspace", "ZZModel.ets")
   const arm = path.join(directory, "arm-sdk-mutation.json")
   const observed = path.join(directory, "sdk-mutated.json")
+  // Existence is the parent's completion signal; publish complete JSON at once.
+  const publish = (file, value) => {
+    const pending = `${file}.pending-${process.pid}-${threadId}`
+    try {
+      fs.writeFileSync(pending, JSON.stringify(value), { flag: "wx" })
+      fs.renameSync(pending, file)
+    } finally { fs.rmSync(pending, { force: true }) }
+  }
   let pendingLateMutation = false, failConstruction = false
   const mutateSdk = () => {
     const metadata = path.join(directory, "sdk", "ets", "oh-uni-package.json")
@@ -28,7 +36,7 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
       if (caller.includes("loadCompilerSdk")) {
         pendingLateMutation = false
         mutateSdk()
-        fs.writeFileSync(path.join(directory, "late-sdk-read.json"), JSON.stringify({ pid: process.pid, threadId, caller }))
+        publish(path.join(directory, "late-sdk-read.json"), { pid: process.pid, threadId, caller })
       }
     }
     return Reflect.apply(lstat, this, [file, ...args])
@@ -36,7 +44,7 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
   globalThis.__sdkResetConstructionFault = () => {
     if (!failConstruction || pendingLateMutation) return
     failConstruction = false
-    fs.writeFileSync(path.join(directory, "sdk-construction-failed.json"), JSON.stringify({ pid: process.pid, threadId }))
+    publish(path.join(directory, "sdk-construction-failed.json"), { pid: process.pid, threadId })
     throw Error("test: source replacement constructor failure")
   }
   const compile = Module.prototype._compile
@@ -65,7 +73,7 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
           pendingLateMutation = true
           failConstruction = sdkMutation === "late-construction-failure"
         } else if (sdkMutation) mutateSdk()
-        fs.writeFileSync(observed, JSON.stringify({ pid: process.pid, threadId, caller, sdkMutation }), { flag: "wx" })
+        publish(observed, { pid: process.pid, threadId, caller, sdkMutation })
       }
     }
     // Return the actual post-mutation filesystem observation, never a fabricated stat or response.

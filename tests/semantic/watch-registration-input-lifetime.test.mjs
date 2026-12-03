@@ -6,11 +6,12 @@ import { setTimeout as delay } from "node:timers/promises"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
+for (const consistency of [undefined, "strict-disk"])
 for (const completeSdk of [false, true])
 for (const outcome of ["accepted", "rejected"])
-  test(`delayed ${outcome} watch registration cannot authorize stale disk input or block preparation (completeSdk=${completeSdk})`,
+  test(`delayed ${outcome} watch registration cannot authorize stale disk input or block preparation (completeSdk=${completeSdk}, ${consistency ?? "snapshot"})`,
     { timeout: 40_000 }, async t => {
-      const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t)
+      const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency })
       if (completeSdk) {
         const file = path.join(f.workspace, "build-profile.json5")
         const profile = JSON.parse(fs.readFileSync(file, "utf8"))
@@ -37,10 +38,20 @@ for (const outcome of ["accepted", "rejected"])
       f.session.transport.send({ jsonrpc: "2.0", id: registration.id,
         ...(outcome === "accepted" ? { result: null } : { error: { code: -32603, message: "test client cannot watch" } }) })
       const first = await f.session.request("textDocument/typeDefinition", params)
-      if (first.error) {
-        assert.equal(first.error.code, -32803, JSON.stringify(first))
-        assert.equal(first.result, undefined)
-      } else assert.deepEqual(first.result, expected(1))
+      if (consistency === undefined) {
+        assert.equal(first.error, undefined, JSON.stringify(first))
+        assert.deepEqual(first.result, expected(0), "a registration terminal is not a committed source change")
+        const unchanged = await f.session.request("textDocument/typeDefinition", params)
+        assert.equal(unchanged.error, undefined, JSON.stringify(unchanged))
+        assert.deepEqual(unchanged.result, warm.result, "accepted or rejected ACK cannot certify new disk bytes")
+        const synchronized = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+        assert.equal(synchronized.error, undefined, JSON.stringify(synchronized))
+      } else {
+        if (first.error) {
+          assert.equal(first.error.code, -32803, JSON.stringify(first))
+          assert.equal(first.result, undefined)
+        } else assert.deepEqual(first.result, expected(1))
+      }
       const recovered = await f.session.request("textDocument/typeDefinition", params)
       assert.equal(recovered.error, undefined, JSON.stringify(recovered))
       assert.deepEqual(recovered.result, expected(1))

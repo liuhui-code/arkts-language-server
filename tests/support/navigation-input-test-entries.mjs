@@ -1,5 +1,9 @@
 /** Navigation input ownership and proof fences remain one ordered conformance group. */
 export const navigationInputBundleTests = Object.freeze([
+  "tests/semantic/call-hierarchy-input-consistency.test.mjs",
+  "tests/semantic/cold-worker-preparation.test.mjs",
+  "tests/semantic/cold-worker-default-budget.test.mjs",
+  "tests/semantic/prepare-execution-deadline.test.mjs",
   "tests/semantic/foreground-diagnostic-yield.test.mjs",
   "tests/semantic/repeated-navigation-input-formatting.test.mjs",
   "tests/semantic/navigation-group-membership-reuse.test.mjs",
@@ -12,6 +16,10 @@ export const navigationInputBundleTests = Object.freeze([
   "tests/semantic/completion-full-sdk-scope.test.mjs",
   "tests/semantic/completion-required-source-failure.test.mjs",
   "tests/semantic/navigation-source-origin.test.mjs",
+  "tests/semantic/navigation-derived-source-proof.test.mjs",
+  "tests/semantic/committed-input-query.test.mjs",
+  "tests/semantic/first-group-derivation.test.mjs",
+  "tests/semantic/open-group-preparation.test.mjs",
   "tests/semantic/navigation-source-input-qualification.test.mjs",
   "tests/semantic/navigation-source-input-lifetime.test.mjs",
 ])

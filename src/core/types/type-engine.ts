@@ -3,7 +3,7 @@ import { referencePressureAdmission } from "../../semantic/references/reference-
 import path from "node:path"
 
 import type { SemanticDefinitionCandidate, SemanticDocumentPosition } from "../protocol.js"
-import { SemanticGroups } from "./semantic-groups.js"
+import { SemanticGroups, requireSemanticPreparationGroup } from "./semantic-groups.js"
 import { hasOperationScope } from "./operation-scope-execution.js"
 import { prepareInitialSemanticContexts } from "./initial-semantic-contexts.js"
 import { createTypeScriptEngine } from "./type-engine-factory.js"
@@ -159,7 +159,6 @@ export class SemanticTypeEngineRegistry {
       })
     }
   }
-
   configureSdk(selection: unknown): void {
     this.sourceResets.clear()
     this.referenceVerifier.dispose()
@@ -182,11 +181,12 @@ export class SemanticTypeEngineRegistry {
   hasSemanticGroups(rootPath: string | undefined): boolean {
     return rootPath !== undefined && this.groups.available({ rootPath })
   }
-  hasOperationScopes(root: string | undefined, source?: string): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root), source) }
+  hasOperationScopes(root: string | undefined, source?: string, requireSourceOwner = false): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root), source, requireSourceOwner) }
   prepareInteractive(workspace: SemanticWorkspaceView,
-    membership: () => NonNullable<SemanticWorkspaceView["projectMembership"]>, interactive = true): SemanticTypeQueryContext {
-    const group = this.groups.available(workspace) ? this.groups.select(workspace, membership()) : undefined
-    return group && (interactive || this.coordinator.peek(group.id))
+    membership: () => NonNullable<SemanticWorkspaceView["projectMembership"]>, interactive = true, requireGroup = false): SemanticTypeQueryContext {
+    const selected = this.groups.available(workspace) ? this.groups.select(workspace, membership()) : undefined
+    const group = requireGroup ? requireSemanticPreparationGroup(selected) : selected
+    return group && (interactive || requireGroup || this.coordinator.peek(group.id))
       ? this.prepare(group.workspace, group.id, interactive) : this.prepare(group && hasOperationScope(group.workspace) ? group.workspace : workspace, undefined, interactive)
   }
   prepareInitialGroups(workspace: SemanticWorkspaceView): void {
@@ -204,8 +204,7 @@ export class SemanticTypeEngineRegistry {
     })
     workspace = prepared.workspace
     const { lease, entry, state } = prepared
-    const activeEntry = entry
-    const scope = updateWorkspaceEngineEntry(activeEntry, workspace, ++this.accessClock)
+    const scope = updateWorkspaceEngineEntry(entry, workspace, ++this.accessClock)
     const sourceContent = workspace.documents.find(document => document.path === workspace.state.path)?.content
     lease.release()
     const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness: boolean | "query-inputs" = semanticWork, allowFullScopeFallback = true): Result => (
@@ -216,6 +215,7 @@ export class SemanticTypeEngineRegistry {
     const traced = <Result extends { readonly status: string }>(current: WorkspaceEngineEntry, kind: string, query: () => Result): Result =>
       traceSemanticQuery(kind, query, () => current.engine.programFileStats(), this.options.references?.trace ? this.options.onReferenceTrace : undefined)
     return {
+      prepareForQueries: () => withLease(current => { if (!current.engine.measureCompilerReadiness().compilerAvailable) throw new SemanticInputUnavailableError() }, true, "query-inputs"),
       state, completionRootSnapshot: prefix => this.groups.completionRoots(workspace, prefix),
       complete: (position, traceContext) => withLease((current) => {
         const arkui = sourceContent && scope.status !== "unavailable"

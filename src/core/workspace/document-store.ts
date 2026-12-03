@@ -1,8 +1,9 @@
+import { WorkspaceMembershipAccess } from "./workspace-membership-access.js"
 import { OverlayDocumentMap } from "./overlay-document-map.js"
 import { beginCacheTransaction, captureCacheRecord, captureCacheClosure, rollbackCacheTransaction,
   type DocumentCacheTransaction as CacheTransaction } from "./document-cache-transaction.js"
-import { readProjectMembership, readProjectAdmissionToken, validateCachedMembershipBeforeCapture, captureProjectIdentityProof, currentMembershipCapacityFailure } from "./project-membership-access.js"
-import { refreshMembershipSnapshot, type ProjectMembershipRefresh } from "./project-membership-refresh.js"
+import { readProjectMembership, readProjectAdmissionToken, currentMembershipCapacityFailure } from "./project-membership-access.js"
+import { type ProjectMembershipRefresh } from "./project-membership-refresh.js"
 import { ManagedSourceNamespaces } from "./managed-source-namespaces.js"
 import { readAdmittedProjectSourceSnapshot } from "./admitted-project-source-read.js"
 import type { ManagedSourceDirectory, ManagedSourceRegistration } from "../../contracts/managed-source-namespace.js"
@@ -147,6 +148,15 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
   private projectMembershipRevision = 0
   private readonly packageResolver: LocalPackageResolver
   private readonly resolutionInputs: WorkspaceResolutionInputs
+  private readonly membershipAccess = new WorkspaceMembershipAccess({
+    entries: this.projectFileSets, overlays: root => this.membershipOverlays(root), control: () => this.operationControl,
+    scan: root => this.scanProjectMembership(root), nextRevision: () => ++this.projectMembershipRevision,
+    invalidate: paths => this.invalidateDiskDocuments(paths), changes: () => this.contentChanges,
+    publish: (root, entry) => this.publishProjectMembership(root, entry),
+    namespaceChanged: () => this.resolutionInputs.observedNamespaceChange(),
+    overlayState: () => this.documents.overlayState(), generation: () => this.packageResolver.inputGeneration,
+    namespaceGeneration: () => this.managedSources.generation, resolutionGeneration: () => this.packageResolver.generation,
+  })
 
   constructor({
     packageResolver = new LocalPackageResolver(),
@@ -319,18 +329,7 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
       operationControl: this.operationControl,
       nativeCatalog: this.enumerateWorkspaceSources ? undefined : this.projectFileSets.get(canonicalRootId) })
   }
-  refreshProjectMembership(rootPath: string): ProjectMembershipRefresh {
-    this.operationControl.checkpoint()
-    const root = canonicalWorkspaceRoot(rootPath)
-    return refreshMembershipSnapshot(root, {
-      previous: this.projectFileSets.get(root), scan: (scanRoot = rootPath) => this.scanProjectMembership(scanRoot),
-      nextRevision: () => ++this.projectMembershipRevision,
-      checkpoint: () => this.operationControl.checkpoint(), changes: this.contentChanges,
-      invalidate: paths => this.invalidateDiskDocuments(paths),
-      publish: current => this.publishProjectMembership(root, current),
-      observedNamespaceChange: () => this.resolutionInputs.observedNamespaceChange(),
-    })
-  }
+  refreshProjectMembership(rootPath: string): ProjectMembershipRefresh { return this.membershipAccess.refresh(rootPath) }
 
   setManagedSourceNamespaces(rootPath: string, directories: readonly ManagedSourceDirectory[]): void {
     this.managedSources.replace(rootPath, directories)
@@ -739,12 +738,9 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
   }
 
   /** Reuse the current authoritative catalog without preloading unrelated source text. */
-  membershipFor(rootPath: string): ProjectMembershipSnapshot { this.resolutionInputs.prepare(rootPath); return this.projectMembership(rootPath) }
-  validateProjectMembership(rootPath: string) { this.membershipFor(rootPath); return validateCachedMembershipBeforeCapture(rootPath, this.projectFileSets, root => this.membershipOverlays(root), this.operationControl, () => this.refreshProjectMembership(rootPath), () => this.scanProjectMembership(rootPath)) }
-
-  captureSourceIdentityProof(root: string, revision: number) {
-    return captureProjectIdentityProof(root, revision, this.projectFileSets, root => this.membershipOverlays(root), this.operationControl)
-  }
+  membershipFor(rootPath: string): ProjectMembershipSnapshot { this.resolutionInputs.prepare(rootPath); const membership = this.projectMembership(rootPath); this.membershipAccess.observe(rootPath); return membership }
+  validateProjectMembership(rootPath: string) { this.membershipFor(rootPath); return this.membershipAccess.validate(rootPath) }
+  captureSourceIdentityProof(root: string, revision: number) { return this.membershipAccess.capture(root, revision) }
 
   /** No TTL: unchanged observed namespaces prove only the same capacity failure, never complete scope. */
   hasCurrentCapacityFailure(rootPath: string): boolean {
@@ -897,6 +893,7 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
     this.evict(currentPath, new Set(documents.map((document) => document.path)))
     const changes = this.contentChanges.take(canonicalRoot)
 
+    this.membershipAccess.observe(rootPath)
     const view = createSemanticWorkspaceView({
       rootPath, canonicalRoot, resolutionGeneration, overlayPaths, documents, projectMembership, catalogMembership: includeWorkspaceFiles ? this.projectMembership(rootPath) : undefined, sourceDirectories: this.projectFileSets.get(canonicalRoot)?.completeProof?.directory,
       catalogRevision: this.projectFileSets.get(canonicalRoot)?.revision ?? null,

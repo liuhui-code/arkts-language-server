@@ -9,6 +9,7 @@ export interface ConfigurationSourcePlan {
   readonly physical: string
   readonly physicalParent: string
   readonly stamp: readonly number[]
+  readonly membershipToken: string
 }
 
 export function configurationSourcePlan(identity: string): ConfigurationSourcePlan | undefined {
@@ -23,5 +24,6 @@ export function configurationSourcePlan(identity: string): ConfigurationSourcePl
     || !Number.isSafeInteger(before[0]) || before[0] < 0 || !Number.isSafeInteger(before[1]) || before[1] <= 0
     || path.basename(file) !== path.basename(physical)) return undefined
   return Object.freeze({ identity, file, parent: path.dirname(file), name: path.basename(file),
-    physical, physicalParent: path.dirname(physical), stamp: Object.freeze(before) })
+    physical, physicalParent: path.dirname(physical), stamp: Object.freeze(before),
+    membershipToken: [before[0], before[1], before[3], before[4], before[5]].join(":") })
 }

@@ -3,9 +3,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
   const directory = path.dirname(process.env.ARKTS_LSP_LOG_DIR)
   if (!path.basename(directory).startsWith("arkts-semantic-ready-")) throw Error("isolated fixture required")
   let factories = 0
-  globalThis.__scopeValidatorFactory = (witness, checkpoint) => {
+  globalThis.__scopeValidatorFactory = (witness, checkpoint, mode, domain, owned) => {
     factories++
-    return witness.freshness(checkpoint, "capture")
+    return witness.freshness(checkpoint, mode, domain, owned)
   }
   globalThis.__scopeValidatorRequest = async (request, run) => {
     const before = factories
@@ -17,9 +17,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
   const compile = Module.prototype._compile
   Module.prototype._compile = function(source, file) {
     if (path.basename(file) === "semantic-worker.cjs") {
-      const needle = 'witness.freshness(this.checkpoint, "capture")'
-      if (source.split(needle).length !== 5) throw Error("four scope factory sites required")
-      source = source.split(needle).join("globalThis.__scopeValidatorFactory(witness,this.checkpoint)")
+      const needle = /witness\.freshness\(this\.checkpoint, "(capture|capture-scope)"(, this\.scopeDomain(?:, ownedDomain)?)?\)/g
+      if ([...source.matchAll(needle)].length !== 4) throw Error("four scope factory sites required")
+      source = source.replace(needle, (_match, mode, domain) => `globalThis.__scopeValidatorFactory(witness,this.checkpoint,${JSON.stringify(mode)}${domain ?? ""})`)
       const answer = "async function answerRequest(request) {"
       if (source.split(answer).length !== 2) throw Error("unique Worker request required")
       source = source.replace(answer, "async function answerRequest(request) {return globalThis.__scopeValidatorRequest(request,()=>validatorAnswer(request))} async function validatorAnswer(request) {")

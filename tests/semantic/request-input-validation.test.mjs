@@ -237,9 +237,9 @@ test(`references retain all Program disk inputs through the final publication fe
       params: { changes: [{ uri: uri("ZZCaller.ets"), type: 2 }] } })
     const recoveryStarted = performance.now()
     const recovered = await query("TargetTwo")
+    assert.equal(events().filter(event => event.event === "semantic.context.create").length, contextCount,
+      "a known changed source must update the retained compiler host without a root reset")
     if (fileCount > 8192) {
-      assert.equal(events().filter(event => event.event === "semantic.context.create").length, contextCount,
-        "a known changed source outside the full raw snapshot window must update the retained compiler host")
       t.diagnostic(JSON.stringify({ largeRecoveryMs: performance.now() - recoveryStarted,
         compilerStats: events().filter(event => event.event === "semantic.references.complete").at(-1) }))
     }

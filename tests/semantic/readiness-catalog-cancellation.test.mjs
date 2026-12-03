@@ -5,7 +5,7 @@ import test from 'node:test'
 import { createReadinessFixture } from '../support/semantic-readiness-lsp.mjs'
 
 test('cancelling an entered readiness catalog scan preserves its owner and permits the next command', {timeout:30000}, async t=>{
- const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')} --require=${path.resolve('tests/fixtures/readiness-catalog-cancellation.cjs')}`})
+ const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_QUERY_INPUT_CONSISTENCY:'strict-disk',ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')} --require=${path.resolve('tests/fixtures/readiness-catalog-cancellation.cjs')}`})
  const text="import { Model } from './ZZModel'\nconst model = new Model()\nexport const current = model.markerOld\n"
  fs.writeFileSync(path.join(workspace,'Main.ets'),text)
  fs.writeFileSync(path.join(workspace,'ZZModel.ets'),'export class Model { markerOld: number = 1 }\n')

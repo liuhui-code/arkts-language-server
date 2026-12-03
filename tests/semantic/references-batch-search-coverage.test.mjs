@@ -280,7 +280,7 @@ test("an unprovable loaded lookup exposes its configuration failure without gues
   }
 })
 
-test("negative descendants share their loaded absent ancestor without exhausting resident admission", async (t) => {
+for (const consistency of [undefined, "strict-disk"]) test(`negative descendants share their loaded absent ancestor without exhausting resident admission (${consistency ?? "snapshot"})`, async (t) => {
   const fixture = createFixture(t)
   fixture.sources["Target.ets"] = Array.from({ length: 800 }, (_, index) =>
     `import "./Absent/Probe${index}"`).join("\n") + "\n" + fixture.sources["Target.ets"]
@@ -294,7 +294,8 @@ test("negative descendants share their loaded absent ancestor without exhausting
     JSON.stringify(resident.events.filter(event => /resident|semantic.prepare.complete/u.test(event.event))))
   assert.ok(!resident.events.some(event => event.event === "references.batch.start"))
   const created = await replay(t, fixture, "batched", { warm: true, resident: true,
-    afterWarm: () => fs.mkdirSync(path.join(fixture.root, "Absent")) })
+    runtimeEnv: { ARKTS_QUERY_INPUT_CONSISTENCY: consistency },
+    afterWarm: session => { fs.mkdirSync(path.join(fixture.root, "Absent")); if (consistency === undefined) session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: fixture.uri("Absent"), type: 1 }] } }) } })
   assert.deepEqual(created.results, (await replay(t, fixture, "legacy")).results)
   assert.equal(created.events.filter(event => /^references\.resident\.(hit|miss)$/u.test(event.event))[0]?.event,
     "references.resident.miss", "creating the witnessed ancestor must invalidate the old proof")
@@ -454,7 +455,7 @@ test("full-scope completion survives rejected class seeds and does not depend on
   assert.ok(!untraced.events.some(event => event.event === "references.search-scope.complete"))
 })
 
-test("a valid file symlink permits resident reuse but retargeting hardlinked sources revokes its proof", async t => {
+for (const consistency of [undefined, "strict-disk"]) test(`a valid file symlink permits resident reuse but retargeting hardlinked sources revokes its proof (${consistency ?? "snapshot"})`, async t => {
   const fixture = createFixture(t)
   const first = path.join(fixture.root, "AliasTargetA.ts"), second = path.join(fixture.root, "AliasTargetB.ts")
   fs.writeFileSync(first, "export const aliasValue = 1\n")
@@ -470,7 +471,8 @@ test("a valid file symlink permits resident reuse but retargeting hardlinked sou
   assert.equal(before.dev, other.dev); assert.equal(before.ino, other.ino)
   const retargeted = await replay(t, fixture, "batched", {
     warm: true, resident: true,
-    afterWarm: () => { fs.unlinkSync(link); fs.symlinkSync(second, link, "file") },
+    runtimeEnv: { ARKTS_QUERY_INPUT_CONSISTENCY: consistency },
+    afterWarm: session => { fs.unlinkSync(link); fs.symlinkSync(second, link, "file"); if (consistency === undefined) session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: { changes: [{ uri: fixture.uri("Alias.ts"), type: 2 }] } }) },
   })
   const fresh = await replay(t, fixture, "legacy")
   assert.deepEqual(retargeted.results, fresh.results)

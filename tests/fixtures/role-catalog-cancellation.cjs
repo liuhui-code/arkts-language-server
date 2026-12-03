@@ -8,7 +8,9 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
     Module.prototype._compile = function(source, file) {
       if (path.basename(file) === "server.cjs") {
         if (source.split("function cancelSemanticWorkerRequest(").length !== 2) throw Error("unique cancellation setter required")
-        source += `\n{const original=cancelSemanticWorkerRequest;cancelSemanticWorkerRequest=function(...args){const result=Reflect.apply(original,this,args);if(require('node:fs').existsSync(${JSON.stringify(arm)}))require('node:fs').writeFileSync(${JSON.stringify(path.join(directory, "role-cancel-observed"))},String(result));return result}}\n`
+        // Observe the explicit client cancellation's winner, not an unrelated
+        // diagnostic/content-invalidated cell that happened to be cancelled first.
+        source += `\n{const original=cancelSemanticWorkerRequest;cancelSemanticWorkerRequest=function(...args){const result=Reflect.apply(original,this,args);if(args[1]===SemanticWorkerCancelState.clientCancelled&&require('node:fs').existsSync(${JSON.stringify(arm)}))require('node:fs').writeFileSync(${JSON.stringify(path.join(directory, "role-cancel-observed"))},String(result));return result}}\n`
       }
       return Reflect.apply(compile, this, [source, file])
     }

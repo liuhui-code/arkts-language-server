@@ -1,0 +1,22 @@
+import type { DocumentSnapshot } from "../contracts/document.js"
+import type { SemanticTypeEngineRegistry } from "../core/types/type-engine.js"
+import { toFilePath } from "./semantic-worker-file-identity.js"
+import type { SemanticTypeQueryContext } from "../core/types/type-engine-contract.js"
+import { withSynchronousInputPreparation } from "../project/request-input-validation.js"
+
+/** The same synchronous admission/final proof window as an interactive query. */
+export function prepareOpenedGroup(document: DocumentSnapshot, signal: AbortSignal | undefined,
+  engines: Pick<SemanticTypeEngineRegistry, "hasSemanticGroups" | "hasOperationScopes">,
+  prepare: () => Pick<SemanticTypeQueryContext, "prepareForQueries">): boolean {
+  return withSynchronousInputPreparation(() => {
+    checkpoint(signal)
+    const root = toFilePath(document.workspaceId), file = toFilePath(document.uri)
+    if (!root || !file || !engines.hasSemanticGroups(root) || !engines.hasOperationScopes(root, file, true)) return false
+    prepare().prepareForQueries()
+    checkpoint(signal)
+    return true
+  })
+}
+function checkpoint(signal?: AbortSignal): void {
+  if (signal?.aborted) throw signal.reason ?? new Error("Group preparation cancelled")
+}

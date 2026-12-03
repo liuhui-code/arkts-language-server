@@ -1,3 +1,4 @@
+import { workerPreparationGroup } from "./worker-group-routing.js"
 import { sourceReferenceAuthority, sourceReferenceBudgetAllows } from "./references/source-reference-input.js"
 import { createReferenceNamespaceAdmission } from "./references/create-reference-namespace-admission.js"
 import { resolveSemanticWorkerPath } from "./semantic-worker-runtime-path.js"
@@ -5,7 +6,6 @@ import { WorkerManagedSourceNamespaces } from "./worker-managed-source-namespace
 import type { ManagedSourceDirectory } from "../contracts/managed-source-namespace.js"
 import { applyWorkerWorkspaceChanges } from "./apply-worker-workspace-changes.js"
 import { randomUUID } from "node:crypto"
-
 import type { DocumentSnapshot } from "../contracts/document.js"
 import type { ProjectResolverPort } from "../contracts/project-resolver.js"
 import { type SemanticReadinessQuery, type SemanticReadinessReport } from "../contracts/semantic-readiness.js"
@@ -49,7 +49,6 @@ import type {
   SemanticWorkerMethod,
   SemanticWorkerRequestArgsByMethod,
 } from "./worker-protocol.js"
-
 interface SemanticWorkerProxyOptions {
   readonly env?: NodeJS.ProcessEnv
   readonly workerPath?: string
@@ -57,9 +56,7 @@ interface SemanticWorkerProxyOptions {
   readonly referenceIndex?: WorkspaceReferenceIndexPort
   readonly onUnobservedSourceNamespace?: (rootUri: string, kind: "namespace" | "content") => void
 }
-
 type TrackedDocument = DocumentSnapshot
-
 export class SemanticWorkerEngine implements Contract.SemanticEnginePort, SemanticBackend {
   readonly backendIdentity = OHOS_TYPESCRIPT_BACKEND_IDENTITY
   readonly #managedSources = new WorkerManagedSourceNamespaces()
@@ -91,6 +88,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
     logger?: StructuredLogger,
     options: SemanticWorkerProxyOptions = {},
   ) {
+    this.#packageResolver.enableConfigurationWitness()
     this.#projects = projects
     this.#logger = logger
     this.#environment = options.env ?? process.env
@@ -124,12 +122,12 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
       generation: async (rootUri, signal) => { await this.#recycle.wait(signal); this.#recovery.assertHealthy();
         return this.#host.supervisor(rootUri) },
       admitRecovery: explicit => this.#recovery.admit(explicit),
-      assertAvailable: () => this.#recovery.assertHealthy(), hasRoot: rootUri => this.#host.rootUris.includes(rootUri),
-      queriedRoots: this.#queriedRoots,
-      request: (rootUri, input, signal) => this.#recycle.request(rootUri, input, signal, () => this.#assertAvailable(input.method !== "diagnose" && (input.method !== "semanticReadiness" || input.args.prepare || input.args.captureSourceInputs !== undefined))),
+      assertAvailable: explicit => this.#recovery.assertHealthy(explicit), hasRoot: rootUri => this.#host.rootUris.includes(rootUri),
+      queriedRoots: this.#queriedRoots, logger, document: uri => this.#documents.get(uri),
+      group: document => workerPreparationGroup(this.#packageResolver, document),
+      request: (rootUri, input, signal, explicit) => this.#recycle.request(rootUri, input, signal, () => this.#assertAvailable(explicit ?? (input.method !== "diagnose" && (input.method !== "semanticReadiness" || input.args.prepare || input.args.captureSourceInputs !== undefined)))),
     })
   }
-
   configureProject(selection: unknown): void {
     this.#preparation.configurationChanged()
     this.#recycle.configurationChanged()
@@ -165,9 +163,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
   }
 
   semanticReadiness(query: SemanticReadinessQuery): Promise<SemanticReadinessReport> { return this.#preparation.read(query) }
-  initializeProject(query: Omit<SemanticReadinessQuery, "prepare">): Promise<SemanticReadinessReport> {
-    return this.#preparation.initialize(query)
-  }
+  initializeProject(query: Omit<SemanticReadinessQuery, "prepare">): Promise<SemanticReadinessReport> { return this.#preparation.initialize(query) }
 
   #recycleOptions() {
     return {
@@ -207,12 +203,13 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
       documentVersion: snapshot.version,
       text: snapshot.text,
     })
+    if (!previous) this.#preparation.opened(snapshot)
   }
-
   close(documentUri: string): void {
     const document = this.#documents.get(documentUri)
     if (!document) return
     this.#documents.delete(documentUri)
+    this.#preparation.closed(document.workspaceId, documentUri)
     this.#mutate(document.workspaceId, {
       kind: "close",
       uri: documentUri,
@@ -445,11 +442,13 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
     }, query, traceId, allowLocalSeed)
   }
   onDidRecover(listener: () => void): () => void { return this.#recovery.onDidRecover(listener) }
+  onDidPrepareProject(listener: (rootUri: string) => void): () => void { return this.#preparation.onDidPrepare(listener) }
   onWillRunForegroundQuery(listener: (diagnosis: Contract.ForegroundDiagnosticDemand) => void): () => void { return this.#host.onWillRunForegroundQuery(listener) }
 
   async dispose(): Promise<void> {
     if (this.#disposed) return
     this.#disposed = true
+    this.#preparation.dispose()
     this.#recycle.cancelAutomatic()
     this.#referenceResults.clear()
     this.#referenceAdmission.clear(); this.#referenceInputs.clear(); this.#managedSources.clear()
@@ -478,6 +477,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
   }
 
   #mutate(rootUri: string, mutation: RootSemanticWorkerMutationInput): void {
+    this.#preparation.inputChanged(rootUri, mutation)
     if (mutation.kind !== "workspaceFilesChanged" || mutation.changes.length) this.#recovery.inputChanged()
     for (const knownRoot of this.#referenceInputs.changed(rootUri)) {
       this.#referenceResults.invalidateRoot(knownRoot)

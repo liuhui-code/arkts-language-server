@@ -4,8 +4,8 @@ import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 
-test("complete references retain a later raw source fence without recapturing its first observation", { timeout: 60_000 }, async t => {
-  const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
+for (const consistency of [undefined, "strict-disk"]) test(`complete references retain physical source sides without mistaking a committed catalog for a stat observation (${consistency ?? "snapshot"})`, { timeout: 60_000 }, async t => {
+  const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_QUERY_INPUT_CONSISTENCY: consistency, ARKTS_MEMORY_BUDGET_MB: undefined,
     NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/resident-final-source-observation.cjs"))}` })
   const noise = path.join(f.workspace, "noise")
   fs.mkdirSync(noise)
@@ -31,5 +31,9 @@ test("complete references retain a later raw source fence without recapturing it
     .filter(row => row.files === 64)
   assert.ok(rows.length >= 2, JSON.stringify(rows))
   t.diagnostic(JSON.stringify(rows))
-  assert.ok(rows.every(row => row.calls === 64), "one later raw source observation per file remains mandatory")
+  if (consistency === "strict-disk") assert.ok(rows.every(row => row.calls === 64), "the physical native first side is followed by one later raw observation")
+  else {
+    assert.equal(rows[0].calls, 128, "committed member metadata cannot replace either side of a real byte input guard")
+    assert.ok(rows.slice(1).every(row => row.calls === 64), "the later physical native side can be consumed by the remaining guard")
+  }
 })

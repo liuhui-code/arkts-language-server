@@ -8,6 +8,7 @@ import type { ProjectFileAccessPort } from "../workspace/document-store.js"
 import { ProjectOperationScopes, type ProjectSyntaxProfile } from "./project-operation-scopes.js"
 import { resolvedPathIdentity } from "../../project/path-identity.js"
 import { containsResolvedPath } from "../../project/resolved-path-containment.js"
+import { scopePathMetadata } from "./scope-path-metadata.js"
 
 interface GroupRoots {
   readonly id: string
@@ -43,10 +44,10 @@ export class SemanticGroups {
     if (previous && !this.pendingScopes.has(key)) this.pendingScopes.set(key, previous.scopes)
     this.operationScopes.delete(key)
   }
-  hasOperationScopes(rootId: string, sourcePath?: string): boolean {
+  hasOperationScopes(rootId: string, sourcePath?: string, requireSourceOwner = false): boolean {
     const owner = this.operationScopes.get(resolvedPathIdentity(rootId))
     if (!owner) return false
-    if (!sourcePath || !owner.requireGroupOwner) return true
+    if (!sourcePath || !owner.requireGroupOwner && !requireSourceOwner) return true
     const model = this.resolver.projectFor(owner.rootPath), source = model.resolveSourceScope(sourcePath)
     return source.scope.status === "ready" && source.physicalPath !== undefined
       && model.physicalSourceRootsFor(source.scope).some(root => containsResolvedPath(root, source.physicalPath!))
@@ -154,7 +155,7 @@ export class SemanticGroups {
     const membership = workspace.projectMembership!
     // Lexical classification only. Normalize each captured member/root once;
     // physical admission and all current/final input proofs remain unchanged.
-    const members = membership.paths.map(file => ({ file, identity: resolvedPathIdentity(file) }))
+    const members = scopePathMetadata(membership.paths)
     const normalizedRoots = new Map<string, { identity: string; prefix: string }>()
     const normalizeRoot = (source: string) => {
       let known = normalizedRoots.get(source)
@@ -179,12 +180,19 @@ export class SemanticGroups {
       }
       visit(unit)
       const roots = [...closure].flatMap(current => [...current.sourceRoots, ...(current.packageRoots ?? [])]).map(normalizeRoot)
-      const paths: string[] = []
-      for (const { file, identity } of members) if (/\.d\.(?:ets|ts)$/.test(file)
-        || roots.some(source => identity === source.identity || identity.startsWith(source.prefix))) paths.push(file)
+      const paths = members.select((file, identity) => /\.d\.(?:ets|ts)$/.test(file)
+        || roots.some(source => identity === source.identity || identity.startsWith(source.prefix)))
       const id = JSON.stringify(["module", workspace.canonicalRootId, unit.identity])
       this.owners.set(id, root)
-      return { id, moduleRoot: unit.moduleRoot, paths: Object.freeze(paths) }
+      return { id, moduleRoot: unit.moduleRoot, paths }
     })
   }
+}
+
+
+/** A demanded group may disappear, but must never be replaced by the shared scan/root owner. */
+export class SemanticGroupPreparationUnavailableError extends Error {}
+export function requireSemanticPreparationGroup(group: SemanticGroup | undefined): SemanticGroup {
+  if (!group || !hasOperationScope(group.workspace)) throw new SemanticGroupPreparationUnavailableError("Semantic preparation group unavailable")
+  return group
 }

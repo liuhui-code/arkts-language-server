@@ -144,9 +144,9 @@ test("graph input preparation hands its proof to the query final fence without a
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 
-test("mandatory SDK globals with independent names do not pull every importer, while merging names retain their order",
+for (const consistency of ["snapshot", "strict-disk"]) test(`SDK name independence and merge ordering (${consistency})`,
   { timeout: 40_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t)
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency })
     const common = path.join(f.sdk, "ets/component/common.d.ts")
     fs.writeFileSync(common, "declare class SharedSDK {}\n")
     const bridge = path.join(f.sdk, "ets/api/@ohos.bridge.d.ts")
@@ -165,6 +165,8 @@ test("mandatory SDK globals with independent names do not pull every importer, w
       ["class GlobalThing {}\ninterface SharedSDK { merged: number }\n", 100],
       ["class GlobalThing {}\n", 4]]) {
       fs.writeFileSync(path.join(sourceRoot, "Global.ets"), global)
+      if (consistency === "snapshot") f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+        params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 2 }] } })
       let result = await f.session.request("textDocument/definition", params)
       if (result.error?.code === -32803) result = await f.session.request("textDocument/definition", params)
       assert.equal(result.error, undefined, JSON.stringify(result))
@@ -345,9 +347,9 @@ test("unindexed export planning preserves default names, aliases and cyclic star
   })
 
 
-test("projected scope proofs avoid physical file resolution for unchanged omitted roots",
+for (const consistency of ["snapshot", "strict-disk"]) test(`projected scope reuses unchanged omitted roots (${consistency})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
@@ -364,10 +366,9 @@ test("projected scope proofs avoid physical file resolution for unchanged omitte
     assert.equal(rows.length, 2)
     assert.ok(rows[1].count < 10, `unchanged role inputs share directory resolution: ${JSON.stringify(rows)}`)
     t.diagnostic(JSON.stringify({ graphTraversals: rows.map(row => row.graphTraversals) }))
-    assert.equal(rows[1].graphTraversals, 1,
-      "the current node walk need not rebuild the unchanged final validation steps")
-    assert.deepEqual(rows[1].graphStepWalksByPhase, { final: 1 },
-      "the final proof must still execute its independent original-owner validation steps")
+    assert.equal(rows[1].graphTraversals, consistency === "snapshot" ? 0 : 1,
+      "committed versions reuse derived state; strict mode retains its original independent final walk")
+    assert.deepEqual(rows[1].graphStepWalksByPhase, consistency === "snapshot" ? {} : { final: 1 })
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 

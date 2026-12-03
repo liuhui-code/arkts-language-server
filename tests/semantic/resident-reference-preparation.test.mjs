@@ -5,10 +5,11 @@ import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 import { releasePreparedOwner } from "../support/semantic-preparation-state.mjs"
 
-for (const resident of [false, true]) test(`reference preparation has one independent final fence (resident=${resident})`,
+for (const consistency of [undefined, "strict-disk"])
+for (const resident of [false, true]) test(`reference preparation has one independent final fence (resident=${resident}, ${consistency ?? "snapshot"})`,
   { timeout: 40_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
-      ARKTS_REFERENCES_RESIDENT_FAST_PATH: resident ? "1" : "0",
+      ARKTS_QUERY_INPUT_CONSISTENCY: consistency, ARKTS_REFERENCES_RESIDENT_FAST_PATH: resident ? "1" : "0",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` }, { serverPath: process.env.ARKTS_TEST_SERVER_PATH })
     const noise = path.join(f.workspace, "noise")
     fs.mkdirSync(noise)
@@ -38,7 +39,7 @@ for (const resident of [false, true]) test(`reference preparation has one indepe
     assert.equal(Object.entries(observed.membershipRawPassesByPhase).filter(([phase]) => phase !== "outside").reduce((sum, [, count]) => sum + count, 0), 2,
       "the real resident query must consume the preparation's original inputs and keep its final raw fence")
     if (!resident) {
-      assert.equal(observed.leafStats, 192, "entry admission shares original preparation; post-search raw guard stays")
+      assert.equal(observed.leafStats, consistency === "strict-disk" ? 192 : 64, "entry admission shares original preparation; post-search raw guard stays")
       assert.equal(observed.leafStatsByPhase.outside, 64, "only the post-search guard runs outside the preparation fence")
       assert.equal(observed.membershipRawPassesByPhase.outside, 1, "post-search now validates original namespaces as well as leaves")
     }
@@ -83,10 +84,11 @@ for (const kind of ["source", "created", "sdk", "sdk-metadata", "prepared-sdk"])
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
   })
 
-for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated references refuse changed inputs ${stage} and recover`,
+for (const consistency of [undefined, "strict-disk"])
+for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated references refuse changed inputs ${stage} and recover (${consistency ?? "snapshot"})`,
   { timeout: 40_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
-      ARKTS_REFERENCES_RESIDENT_FAST_PATH: "0",
+      ARKTS_QUERY_INPUT_CONSISTENCY: consistency, ARKTS_REFERENCES_RESIDENT_FAST_PATH: "0",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/reference-dispatch-input-race.cjs"))}` },
     { serverPath: process.env.ARKTS_TEST_SERVER_PATH })
     const file = path.join(f.workspace, "Unused0.ts")
@@ -101,11 +103,11 @@ for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated refere
     assert.equal((await f.session.request("textDocument/definition", params)).error, undefined)
     fs.writeFileSync(path.join(f.directory, "arm-reference-dispatch.json"), JSON.stringify({ stage, file }))
     const response = await f.session.request("textDocument/references", { ...params, context: { includeDeclaration: true } })
-    assert.equal(response.error?.code, stage === "after-verifier" ? -32801 : -32803, JSON.stringify(response))
+    assert.equal(response.error?.code, stage === "before-dispatch" && consistency === "strict-disk" ? -32803 : -32801, JSON.stringify(response))
     assert.equal(response.result, undefined)
     const events = fs.readFileSync(path.join(f.directory, "reference-dispatch-events.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
     assert.equal(events.filter(row => row.event === "mutated").length, 1)
-    assert.equal(events.filter(row => row.event === "dispatched").length, stage === "before-dispatch" ? 0 : 1)
+    assert.equal(events.filter(row => row.event === "dispatched").length, stage === "before-dispatch" && consistency === "strict-disk" ? 0 : 1)
     const recovered = await f.session.request("textDocument/references", { ...params, context: { includeDeclaration: true } })
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.equal(recovered.result.length, 3)
@@ -162,9 +164,10 @@ async function coldAliasAnchorFixture(t, env = {}) {
     return f
 }
 
-for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated anchor ${stage} drift refuses old results and recovers`,
+for (const consistency of [undefined, "strict-disk"])
+for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated anchor ${stage} drift refuses old results and recovers (${consistency ?? "snapshot"})`,
   { timeout: 40_000 }, async t => {
-    const f = await coldAliasAnchorFixture(t, { ARKTS_TEST_DISPATCH_ANCHOR: "1",
+    const f = await coldAliasAnchorFixture(t, { ARKTS_TEST_DISPATCH_ANCHOR: "1", ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/reference-dispatch-input-race.cjs"))}` })
     const file = path.join(f.workspace, "SameName.ets")
     fs.writeFileSync(path.join(f.directory, "arm-reference-dispatch.json"), JSON.stringify({ stage, file }))
@@ -175,7 +178,7 @@ for (const stage of ["before-dispatch", "after-verifier"]) test(`isolated anchor
       .trim().split("\n").map(JSON.parse)
     t.diagnostic(JSON.stringify({ stage, stale, events }))
     assert.equal(events.filter(row => row.event === "mutated").length, 1)
-    assert.equal(events.filter(row => row.event === "dispatched").length, stage === "before-dispatch" ? 0 : 1)
+    assert.equal(events.filter(row => row.event === "dispatched").length, stage === "before-dispatch" && consistency === "strict-disk" ? 0 : 1)
     assert.equal(stale.error?.code, -32801, JSON.stringify(stale))
     assert.equal(stale.result, undefined)
     const recovered = await f.session.request("textDocument/references", params)
