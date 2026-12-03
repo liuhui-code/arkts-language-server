@@ -138,3 +138,8 @@ RED来自后者未排除无关源；不是错误结果或SDK启动失败。一�
 公开RED/GREEN、根因与最终候选检查状态见[后继记录](../reports/2026-11-30-completion-admission-and-rollback.md)。
 
 最终admission-rollback：扩大72/72及完整check:fast2933/2933PASS，零skip/cancel/todo，1135输入/5产物/73资产未变。普通串行各3轮20K父列表2182ms→候选637ms、首详情890→459ms、重复2746→915ms；候选3/3原初始化等待通过，父3/3失败仍保留。合成模块/API24结果不等同Photos、Windows/UI或耐久，性能长尾仍OPEN。详见11月30日报告；仍为Proposed。
+
+2026-12-02第10/12点后续：[ADR0062](0062-cold-worker-preparation-admission-and-deadlines.md)
+补首次准备失败/待准备域的真实查询入口，统一项目owner与独立等待者，分离加入/实际发送，
+保留后台恢复来源及SDK-partial局部能力。用户明确将实际prepare默认执行预算调整为1800秒，
+不扩大业务30秒、posted队列或180秒恢复频率窗口。本文保持Proposed，不追认独立审阅。

@@ -1,15 +1,7 @@
+import { withQueryInputConsistency, type QueryInputConsistency } from "./committed-query-inputs.js"
 import path from "node:path"
-
-type InputValidationKind = "membership" | "membership-consumer"
-interface InputVersion { readonly epoch: number; readonly revision: number }
-interface ValidatedInput {
-  readonly epoch: number
-  readonly revision: number
-  /** Captures the original epoch and scans all currently loaded facts, including additions. */
-  readonly validate: () => boolean
-  readonly kind?: InputValidationKind
-  readonly requiredMemberships?: ReadonlyMap<object, InputVersion>
-}
+import type { ConfigurationSourcePlan } from "./configuration-source-plan.js"
+import { requiredFinalMemberships, type InputValidationKind, type InputVersion, type ValidatedInput } from "./request-membership-obligations.js"
 
 let active: Map<object, ValidatedInput> | undefined
 let finalizing = false
@@ -37,21 +29,6 @@ function completeFinalMembership(owner: object, epoch: number, revision: number)
   if (!known) phase.bytes += 96
 }
 
-/** Only a registered mandatory consumer may replace a duplicate top-level scan.
- * Exact original ownership/version must be consumed again before publication. */
-function requiredFinalMemberships(inputs: ReadonlyMap<object, ValidatedInput>) {
-  const obligations = new Map<object, InputVersion & { readonly consumers: Set<object> }>()
-  for (const [consumer, input] of inputs) if (input.kind === "membership-consumer") {
-    for (const [owner, expected] of input.requiredMemberships ?? []) {
-      const producer = inputs.get(owner)
-      if (producer?.kind !== "membership" || producer.epoch !== expected.epoch
-        || producer.revision !== expected.revision) continue
-      const obligation = obligations.get(owner) ?? { ...expected, consumers: new Set<object>() }
-      obligation.consumers.add(consumer); obligations.set(owner, obligation)
-    }
-  }
-  return obligations
-}
 // Bound request-local metadata by its retained strings, rather than starving all
 // paths after an arbitrary file count. This accounting budget is not an RSS cap.
 const MAX_PHASE_FILE_IDENTITY_BYTES = 32 * 1024 * 1024
@@ -157,8 +134,24 @@ export function validationSourceDirectory(directory: string, name: string): Vali
   return undefined
 }
 
+/** Pure scope derivations may consume a successfully registered original member
+ * producer. This is not a physical observation and never authorizes final/load guards. */
+export function consumeScopeSourceDerivation(plan: ConfigurationSourcePlan,
+  accepts: (directory: (path: string) => ValidationDirectoryProof | undefined, plan: ConfigurationSourcePlan) => boolean): boolean {
+  if (finalizing) return false
+  const inputs = active ?? preparation?.inputs
+  for (const [owner, directory] of fileIdentities?.sourceDirectories ?? []) {
+    if (inputs?.get(owner)?.kind === "membership" && accepts(directory, plan)) return true
+  }
+  return false
+}
+
 /** Synchronous preparation hands its original proofs to the query's existing leased final fence. */
-export function withSynchronousInputPreparation<Result>(run: () => Result): Result {
+export function withSynchronousInputPreparation<Result>(run: () => Result, consistency?: QueryInputConsistency): Result {
+  return withQueryInputConsistency(() => synchronousInputPreparation(run), consistency)
+}
+
+function synchronousInputPreparation<Result>(run: () => Result): Result {
   if (active || preparation || finalizing) return run()
   const previousIdentities = fileIdentities
   const scope = { inputs: new Map<object, ValidatedInput>(), identities: newIdentityPhase() }
@@ -341,7 +334,7 @@ function validateDirectories(phase: FileIdentityPhase, unavailable: () => never)
 
 /** Share only successful checks inside one synchronous compiler query, never across requests. */
 export function validateRequestInput(owner: object, epoch: number, revision: number,
-  validate: () => boolean, kind?: InputValidationKind): boolean {
+  validate: () => boolean, kind?: InputValidationKind, scopeDomain?: object): boolean {
   const inputs = active ?? preparation?.inputs
   if (!inputs) {
     const previous = finalMembershipConsumer
@@ -356,8 +349,12 @@ export function validateRequestInput(owner: object, epoch: number, revision: num
   if (known && known.epoch !== epoch) return false
   // Mixed/legacy registrations retain their original top-level final observer.
   const trustedKind = known && known.kind !== kind ? undefined : kind
+  const trustedDomain = known && known.scopeDomain !== scopeDomain ? undefined : scopeDomain
   if (known?.revision === revision) {
-    if (known.kind !== trustedKind) inputs.set(owner, { ...known, kind: undefined, requiredMemberships: undefined })
+    if (known.kind !== trustedKind || known.scopeDomain !== trustedDomain) inputs.set(owner, {
+      ...known, kind: trustedKind, scopeDomain: trustedDomain,
+      requiredMemberships: known.kind === trustedKind ? known.requiredMemberships : undefined,
+    })
     consumedMembership(owner, epoch, revision, trustedKind)
     return true
   }
@@ -368,9 +365,26 @@ export function validateRequestInput(owner: object, epoch: number, revision: num
   try { valid = validate() } finally { membershipCapture = previous }
   if (!valid) return false
   inputs.set(owner, { epoch, revision, validate: known?.validate ?? validate,
-    kind: trustedKind, requiredMemberships: required })
+    kind: trustedKind, requiredMemberships: required, scopeDomain: trustedDomain })
   consumedMembership(owner, epoch, revision, trustedKind)
   return true
+}
+
+/** The already mandatory operation scope repeats every closed child in its
+ * original final callback. Mixed/old domains and unproved member consumers stay raw. */
+export function consumeScopeValidationInputs(consumer: object, domain: object | undefined): void {
+  if (!active || finalizing || !domain) return
+  const parent = active.get(consumer)
+  if (parent?.kind !== "membership-consumer" || !parent.requiredMemberships?.size) return
+  for (const [owner, expected] of parent.requiredMemberships) {
+    const input = active.get(owner)
+    if (input?.kind !== "membership" || input.epoch !== expected.epoch || input.revision !== expected.revision) return
+  }
+  for (const [owner, input] of active) {
+    if (owner === consumer || input.kind !== undefined) continue
+    const owned = typeof input.scopeDomain === "function" ? input.scopeDomain() : input.scopeDomain
+    if (owned === domain) active.delete(owner)
+  }
 }
 
 /** Preparation contributes to the query's final union, including nested lookups. */

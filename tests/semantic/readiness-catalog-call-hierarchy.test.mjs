@@ -4,8 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { createReadinessFixture } from '../support/semantic-readiness-lsp.mjs'
 
-test('readiness refresh preserves unopened call hierarchy targets beyond the raw preload window', {timeout:30000}, async t=>{
- const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')}`})
+for(const consistency of [undefined,'strict-disk']) test(`readiness refresh preserves unopened call hierarchy targets beyond the raw preload window (${consistency??'snapshot'})`, {timeout:30000}, async t=>{
+ const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_QUERY_INPUT_CONSISTENCY:consistency,ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')}`})
  const text="import { Model } from './ZZModel'\nconst model = new Model()\nexport const current = model.markerOld\n"
  fs.writeFileSync(path.join(workspace,'Main.ets'),text)
  fs.writeFileSync(path.join(workspace,'ZZCaller.ets'),"import { callee } from './ZZCallee'\nexport function caller() { callee() }\n")
@@ -32,6 +32,6 @@ test('readiness refresh preserves unopened call hierarchy targets beyond the raw
  }
  const creates=events().filter(e=>e.event==='semantic.context.create')
  t.diagnostic(JSON.stringify({creates:creates.length}))
- assert.equal(creates.length,2,'initial owner plus one necessary source replacement; no backwards/forwards recreation')
+ assert.equal(creates.length,consistency==='strict-disk'?2:1,'snapshot source deltas retain the original owner; strict discovery may replace it once')
  await session.close()
 })

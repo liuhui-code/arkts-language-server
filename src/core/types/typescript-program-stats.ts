@@ -10,6 +10,7 @@ let nextCheckerSequence = 0
 const observedSourceFiles = new WeakSet<ts.SourceFile>()
 
 export function measureOfficialCompilerReadiness(service: ts.LanguageService): {
+  compilerAvailable: boolean
   getProgramMs: number
   createProgramMs: number
   getTypeCheckerMs: number
@@ -28,8 +29,8 @@ export function measureOfficialCompilerReadiness(service: ts.LanguageService): {
       .reduce((total, event) => total + event.duration / 1_000_000, 0)
   }
   const checkerStarted = performance.now()
-  program?.getTypeChecker()
-  return { getProgramMs, createProgramMs, getTypeCheckerMs: performance.now() - checkerStarted }
+  const checker = program?.getTypeChecker()
+  return { compilerAvailable: program !== undefined && checker !== undefined, getProgramMs, createProgramMs, getTypeCheckerMs: performance.now() - checkerStarted }
 }
 
 /** Counts the existing Program only; does not create a second semantic owner. */

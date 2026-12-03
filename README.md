@@ -405,8 +405,9 @@ required for that retry. See [ADR 0020](docs/adr/0020-failed-semantic-build-reco
 for the lifecycle and remaining isolation limits.
 
 Default liveness deadlines are 30 seconds for ordinary semantic requests,
-120 seconds for global reference/rename/incoming-call requests, 180 seconds for
-preparation and commands posted to the Worker but not yet executing, 10 seconds for mutations,
+120 seconds for global reference/rename/incoming-call requests, 1800 seconds for
+actual preparation execution, 180 seconds as the separate posted-but-not-executing
+queue baseline, 10 seconds for mutations,
 and a one-second cancellation grace period. Optional positive integer
 millisecond overrides are `ARKTS_SEMANTIC_REQUEST_TIMEOUT_MS`,
 `ARKTS_SEMANTIC_GLOBAL_TIMEOUT_MS`, `ARKTS_SEMANTIC_PREPARE_TIMEOUT_MS`,
@@ -414,6 +415,42 @@ millisecond overrides are `ARKTS_SEMANTIC_REQUEST_TIMEOUT_MS`,
 These bound liveness failures; they are not performance targets.
 Callers can cancel while waiting for shared preparation or recovery without
 cancelling that shared operation for other requests.
+Actual project `semanticReadiness` with `prepare: true` and internal opened-group
+`prepareDocument` execution receive the preparation budget; read-only readiness retains its previous 180-second execution budget. Increasing
+`ARKTS_SEMANTIC_PREPARE_TIMEOUT_MS` does not extend posted queue waits, the
+180-second recovery frequency window, recovery counts, or the editor's own timeout.
+First-failed or replaced Worker domains prepare through the shared project owner
+before the next foreground query; a completed SDK-partial attempt does not require
+global READY for locally proven operations. See [ADR 0062](docs/adr/0062-cold-worker-preparation-admission-and-deadlines.md).
+
+Opened documents can prepare their stable semantic group after project preparation.
+Foreground definition/completion readers share that work; cancelling one reader does
+not cancel preparation owned by the open document. This can move cold compiler work
+before a click, but immediate open-to-answer time still includes it. SDK-partial group
+preparation does not grant global READY or complete reference/rename qualification.
+See [ADR 0065](docs/adr/0065-first-group-derivation-and-demand-preparation.md).
+
+### Query input consistency
+
+`ARKTS_QUERY_INPUT_CONSISTENCY=snapshot` is the default. Interactive queries use
+the server's committed document, membership and resolver input versions, and
+reuse the derived semantic model while those versions remain current. Delivered
+edits and file/configuration changes invalidate the relevant input state; old
+requests cannot publish against a replacement generation. Actual source reads,
+path boundaries and cancellation remain guarded.
+
+This does not promise that an external disk edit with no delivered event is
+discovered by the very next query. Delivered uncertain-input events trigger reconciliation;
+`arkts/semanticReadiness` with `{ "rootUri": "file:///your/project", "prepare": true }`
+performs explicit strict reconciliation. Initial preparation also remains strict.
+Watch-registration failure is logged, but automatic reconciliation after a failed
+registration and periodic background reconciliation are not implemented. If the
+client cannot deliver file events, use explicit preparation or `strict-disk`.
+For auditing or compatibility with the previous per-query physical checks, set
+`ARKTS_QUERY_INPUT_CONSISTENCY=strict-disk` in the server environment (in Zed,
+`lsp.arkts-language-server.binary.env`). Other values are rejected. See
+[ADR0064](docs/adr/0064-committed-input-query-consistency.md) for the contract and
+validation status; snapshot mode does not grant incomplete indexes full-result eligibility.
 
 `ARKTS_REFERENCES_CONSTRUCTOR_SCOPE=1` is also default-off. After an exact
 constructor search, it may omit proven-safe pending disk roots: exactly empty

@@ -5,9 +5,9 @@ import test from "node:test"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-test("repeated navigation reuses original identity decoding without formatting unchanged source proofs",
+for (const consistency of [undefined, "strict-disk"]) test(`repeated navigation reuses original identity decoding without formatting unchanged source proofs (${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `import "./Box"\nimport "./Unused${(i + 1) % 400}"\nexport const value${i} = ${i}\n`)
@@ -30,7 +30,8 @@ test("repeated navigation reuses original identity decoding without formatting u
     const observed = after.at(-1)
     t.diagnostic(JSON.stringify(observed))
     assert.equal(observed.sourceReads, 0, "a hot query must not reopen unchanged source bytes")
-    assert.ok(observed.leafStats >= 800, "query and final disk observations remain active")
+    if (consistency === "strict-disk") assert.ok(observed.leafStats >= 800, "query and final disk observations remain active")
+    else assert.equal(observed.leafStats, 0, "the committed model retains inputs without replaying metadata leaves")
     assert.equal(observed.identityFormats, 0, "unchanged original identities need no new JSON strings")
     assert.equal(observed.stampArrayComparisons, 0, "unchanged observations need no temporary stamp arrays")
     assert.equal(observed.identityParses, 0, "original proof decoding must be reused across requests")

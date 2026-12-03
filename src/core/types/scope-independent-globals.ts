@@ -7,7 +7,7 @@ interface InfluenceNode { readonly opaque: boolean; readonly role?: ProjectSourc
 /** Only unchanged, already loaded SDK scripts with disjoint global binding domains
  * are order-independent. Merged/unknown domains keep the original importer roots. */
 export function independentMandatoryGlobals(env: ScopeDependencyEnvironment,
-  nodes: ReadonlyMap<string, InfluenceNode>, allowed: readonly string[], checkpoint: () => void): ReadonlySet<string> {
+  nodes: ReadonlyMap<string, InfluenceNode>, allowed: Iterable<string>, checkpoint: () => void): ReadonlySet<string> {
   if (!scopeBaselineInputsCurrent(env, checkpoint)) return new Set()
   // The configuration capsule and SDK Registry have different source ownership.
   // Every actual baseline AST must also match a fresh load-owned source read.
@@ -20,7 +20,8 @@ export function independentMandatoryGlobals(env: ScopeDependencyEnvironment,
   const shared = new Set<string>()
   for (let index = 0; index < queue.length; index++) {
     checkpoint()
-    const file = resolvedPathIdentity(queue[index])
+    const candidate = queue[index]
+    const file = nodes.has(candidate) ? candidate : resolvedPathIdentity(candidate)
     if (seen.has(file)) continue
     seen.add(file)
     const node = nodes.get(file), globals = node?.role?.globals

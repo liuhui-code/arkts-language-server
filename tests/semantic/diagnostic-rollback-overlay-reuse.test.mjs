@@ -6,9 +6,10 @@ import { completeLogEvents } from "../support/complete-log-events.mjs"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-for (const owned of [true, false]) test(`cancelled read-only diagnostic retains overlay facts (owned=${owned})`,
+for (const consistency of [undefined, "strict-disk"])
+for (const owned of [true, false]) test(`cancelled read-only diagnostic retains overlay facts (owned=${owned}, ${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: "--require=" + JSON.stringify(path.resolve("tests/fixtures/scope-diagnostic-rollback-gate.cjs")),
       ARKTS_TEST_UNOWNED_OVERLAY_STATE: owned ? "0" : "1",
     })
@@ -62,7 +63,8 @@ for (const owned of [true, false]) test(`cancelled read-only diagnostic retains 
     assert.equal(after.roleTokenLookups, 0, "read-only cache rollback cannot invent an overlay mutation")
     assert.equal(after.roleParses, 0)
     assert.equal(after.sourceReads, 0)
-    assert.ok(after.leafStats >= 800, "physical current/final proofs remain independent")
+    if (consistency === "strict-disk") assert.ok(after.leafStats >= 800, "physical current/final proofs remain independent")
+    else assert.equal(after.leafStats, 0, "diagnostic rollback must preserve the original committed input state")
     assert.equal(fs.readFileSync(path.join(sourceRoot, "Unused350.ts"), "utf8"), original)
     assert.equal(f.events().filter(event => event.event === "semantic.worker.started").length, 1)
     assert.equal(f.events().filter(event => event.event === "semantic.worker.recovery.complete").length, 0)

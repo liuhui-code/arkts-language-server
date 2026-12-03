@@ -9,7 +9,7 @@ import { positionAt } from "../support/resident-interactive-lsp.mjs"
 for (const kind of ["source", "directory-cycle", "created", "sdk"]) {
   test(`public navigation refuses an unnotified ${kind} race at its required final member fence`,
     { timeout: 40_000 }, async t => {
-      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
         NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-member-input-race.cjs"))}` })
       for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
         `import "./Box"\nimport "./Unused${(i + 1) % 400}"\nexport const value${i} = ${i}\n`)
@@ -34,10 +34,10 @@ for (const kind of ["source", "directory-cycle", "created", "sdk"]) {
       if (kind === "directory-cycle") {
         assert.ok(events.some(event => event.event === "member-return" && !event.valid && event.invalidated))
         assert.ok(events.some(event => event.event === "created-proof"))
-        assert.ok(scopes.some(event => event.valid && event.obligations > 0),
-          "a same-membership replacement cannot discharge the original owner even when scope checks pass")
-      } else if (kind === "created") assert.ok(scopes.some(event => event.valid && event.obligations === 0),
-        "the terminal directory fence rejects after the required member observation has succeeded")
+        assert.ok(scopes.some(event => !event.valid && event.obligations > 0),
+          "the replaced member cannot discharge its original owner; the owned source scope also refuses")
+      } else if (kind === "created") assert.ok(scopes.some(event => !event.valid && event.obligations === 0),
+        "the owned source boundary refuses the new namespace after the required member observation succeeded")
       else if (kind === "sdk") {
         assert.ok(events.some(event => event.event === "member-return" && event.valid))
         assert.ok(scopes.some(event => !event.valid && event.obligations === 0),
@@ -73,7 +73,7 @@ for (const method of ["textDocument/typeDefinition", "textDocument/hover"])
 for (const kind of ["source", "created"]) {
   test(`complete SDK ${method} rejects an unnotified ${kind} change after compiler query and recovers (stableDirs=${stableDirectoryIds})`,
     { timeout: 40_000 }, async t => {
-      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
         ARKTS_TEST_WEAK_DIRECTORY_IDS: stableDirectoryIds ? "0" : "1",
         NODE_OPTIONS: ["final-member-input-race.cjs", "partial-initialization-observation.cjs"]
           .map(file => `--require=${JSON.stringify(path.resolve("tests/fixtures", file))}`).join(" ") })
@@ -113,7 +113,7 @@ for (const kind of ["source", "created"]) {
 
 test("complete SDK groups preserve their final member fence after public multi-root catalog eviction",
   { timeout: 60_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-member-input-race.cjs"))}` })
     const profilePath = path.join(f.workspace, "build-profile.json5")
     const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"))

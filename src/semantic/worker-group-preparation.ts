@@ -1,0 +1,138 @@
+import type { DocumentSnapshot } from "../contracts/document.js"
+import type { StructuredLogger } from "../observability/logger.js"
+
+interface GroupPort {
+  readonly logger?: StructuredLogger
+  document(uri: string): DocumentSnapshot | undefined
+  group(document: DocumentSnapshot): string | undefined
+  admit(root: string, foreground: boolean, signal?: AbortSignal): Promise<void>
+  generation(root: string, signal?: AbortSignal): Promise<object | undefined>
+  prepare(document: DocumentSnapshot, signal: AbortSignal, foreground: boolean): Promise<boolean>
+}
+interface Attempt {
+  readonly root: string
+  readonly revision: object
+  readonly generation: object | undefined
+  readonly controller: AbortController
+  readonly task: Promise<void>
+}
+
+/** Demand metadata only: the existing coordinator owns all Programs and leases. */
+export class WorkerGroupPreparation {
+  private readonly interests = new Map<string, string>()
+  private readonly revisions = new Map<string, object>()
+  private readonly tasks = new Map<string, Attempt>()
+  private readonly completed = new Map<string, { revision: object; generation: WeakRef<object>; prepared: true }>()
+  private readonly automatic = new Map<string, Promise<void>>()
+  private readonly scheduled = new Map<string, ReturnType<typeof setImmediate>>()
+  private disposed = false
+  constructor(private readonly port: GroupPort) {}
+  get active(): boolean { return this.tasks.size > 0 || this.automatic.size > 0 }
+
+  changed(root: string, forgetOwner = false): void {
+    if (forgetOwner) for (const key of this.completed.keys()) if (key.startsWith(root + "\n")) this.completed.delete(key)
+    this.revisions.set(root, {})
+    for (const [key, entry] of this.tasks) if (entry.root === root) {
+      entry.controller.abort(stale()); this.tasks.delete(key)
+    }
+  }
+  opened(document: DocumentSnapshot): void {
+    this.interests.set(document.workspaceId, document.uri)
+    this.schedule(document.workspaceId)
+  }
+  closed(root: string, uri: string): void {
+    if (this.interests.get(root) === uri) this.interests.delete(root)
+  }
+  configurationChanged(): void { this.completed.clear(); for (const root of this.revisions.keys()) this.changed(root) }
+  private revision(root: string): object {
+    let value = this.revisions.get(root)
+    if (!value) { value = {}; this.revisions.set(root, value) }
+    return value
+  }
+  private schedule(root: string): void {
+    if (this.disposed || this.scheduled.has(root)) return
+    this.scheduled.set(root, setImmediate(() => {
+      this.scheduled.delete(root)
+      const document = this.port.document(this.interests.get(root) ?? "")
+      if (!document || this.automatic.has(root) || [...this.tasks.values()].some(task => task.root === root)) return
+      const revision = this.revision(root)
+      const automatic = this.join(document.uri, document.version, false).catch(error => {
+        this.port.logger?.info("semantic.group.preparation.deferred", { rootUri: root, uri: document.uri,
+          message: error instanceof Error ? error.message : String(error) })
+      }).finally(() => {
+        if (this.automatic.get(root) === automatic) this.automatic.delete(root)
+        if (!this.disposed && (revision !== this.revision(root) || this.interests.get(root) !== document.uri)) this.schedule(root)
+      })
+      this.automatic.set(root, automatic)
+    }))
+  }
+  async join(uri: string, version: number, foreground: boolean, signal?: AbortSignal): Promise<void> {
+    checkpoint(signal)
+    const document = this.port.document(uri)
+    if (!document) return // Disk requests keep their existing authority and query path.
+    if (document.version !== version) throw stale()
+    const root = document.workspaceId, revision = this.revision(root)
+    await this.port.admit(root, foreground, signal)
+    const generation = await this.port.generation(root, signal)
+    checkpoint(signal)
+    if (this.disposed || revision !== this.revision(root)) throw stale()
+    const group = this.port.group(document)
+    if (!group) {
+      this.port.logger?.info("semantic.group.preparation.inapplicable", { rootUri: root, uri, version, reason: "stable-group-unavailable" })
+      return
+    }
+    const key = root + "\n" + group
+    const receipt = this.completed.get(key)
+    if (generation && receipt?.revision === revision && receipt.generation.deref() === generation) return
+    let attempt = this.tasks.get(key)
+    // A former success is only a residency hint, never fresh-input authority.
+    // Body edits use the ordinary incremental query/final proof. Do not turn
+    // every local lookup into another mandatory compiler preparation.
+    if (!attempt && foreground && generation && receipt?.prepared && receipt.generation.deref() === generation) return
+    if (attempt && attempt.generation !== generation) attempt.controller.abort(stale())
+    if (!attempt || attempt.revision !== revision || attempt.generation !== generation) {
+      const controller = new AbortController(), started = performance.now()
+      this.port.logger?.info("semantic.group.preparation.started", { rootUri: root, uri, version, foreground })
+      const task = this.port.prepare(document, controller.signal, foreground).then(async prepared => {
+        const current = await this.port.generation(root, controller.signal)
+        if (this.disposed || revision !== this.revision(root) || current !== generation) throw stale()
+        if (current && prepared) this.completed.set(key, { revision, generation: new WeakRef(current), prepared })
+        this.port.logger?.info(prepared ? "semantic.group.preparation.complete" : "semantic.group.preparation.inapplicable", { rootUri: root, uri, version,
+          durationMs: performance.now() - started })
+      }, error => {
+        this.port.logger?.info("semantic.group.preparation.failed", { rootUri: root, uri, version,
+          durationMs: performance.now() - started, message: error instanceof Error ? error.message : String(error) })
+        throw error
+      }).finally(() => {
+        if (this.tasks.get(key)?.task === task) this.tasks.delete(key)
+        if (!this.disposed && (revision !== this.revision(root) || this.interests.get(root) !== uri)) this.schedule(root)
+      })
+      attempt = { root, revision, generation, controller, task }
+      this.tasks.set(key, attempt)
+      // The owner observes failures even after every request waiter cancels.
+      void task.catch(() => {})
+    }
+    await wait(attempt.task, signal)
+  }
+  dispose(): void {
+    this.disposed = true
+    for (const timer of this.scheduled.values()) clearImmediate(timer)
+    for (const attempt of this.tasks.values()) attempt.controller.abort(Object.assign(new Error("Group owner disposed"), { kind: "shutdown" }))
+    this.automatic.clear(); this.tasks.clear(); this.completed.clear(); this.interests.clear(); this.revisions.clear(); this.scheduled.clear()
+  }
+}
+function stale(): Error { return Object.assign(new Error("Group preparation input changed"), { code: "content-modified", kind: "content-modified" }) }
+function checkpoint(signal?: AbortSignal): void { if (signal?.aborted) throw signal.reason ?? stale() }
+async function wait(task: Promise<void>, signal?: AbortSignal): Promise<void> {
+  checkpoint(signal)
+  if (!signal) return task
+  let cancel: (() => void) | undefined
+  try {
+    await Promise.race([task, new Promise<never>((_, reject) => {
+      cancel = () => reject(signal.reason ?? stale())
+      signal.addEventListener("abort", cancel, { once: true })
+      if (signal.aborted) cancel()
+    })])
+    checkpoint(signal)
+  } finally { if (cancel) signal.removeEventListener("abort", cancel) }
+}

@@ -1,3 +1,4 @@
+import { SemanticGroupPreparationUnavailableError } from "../core/types/semantic-groups.js"
 import { IncompleteImplementationError } from "../core/types/typescript-implementation-query.js"
 import { SemanticInputUnavailableError, SemanticResultInvalidatedError } from "../core/types/typescript-query-inputs.js"
 import { readSemanticWorkerCancellationState, SemanticWorkerCancelState,
@@ -10,6 +11,6 @@ export function workerRequestErrorCode(cell: SharedArrayBuffer, error: unknown):
     : state === SemanticWorkerCancelState.contentModified ? "content-modified"
       : state === SemanticWorkerCancelState.supervisorDisposing ? "worker-unavailable"
         : error instanceof SemanticResultInvalidatedError ? "content-modified"
-          : error instanceof IncompleteImplementationError || error instanceof SemanticInputUnavailableError
+          : error instanceof IncompleteImplementationError || error instanceof SemanticInputUnavailableError || error instanceof SemanticGroupPreparationUnavailableError
           ? "workspace-incomplete" : "internal-error"
 }

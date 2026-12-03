@@ -4,6 +4,7 @@ type RequestClass = "completion" | "foreground" | "interactive" | "diagnostic" |
 
 /** Exhaustive: adding a method requires a scheduling decision, not an implicit FIFO default. */
 const REQUEST_CLASS = {
+  prepareDocument: "interactive",
   complete: "completion",
   resolveCompletion: "completion",
   define: "foreground",

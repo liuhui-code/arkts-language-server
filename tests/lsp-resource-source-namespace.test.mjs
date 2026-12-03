@@ -9,8 +9,8 @@ import { projectRoot } from "./support/lsp-process.mjs"
 import { createTestResourceScope } from "./support/test-resource-scope.mjs"
 import { nativeWireAuditOptions, readNativeWireAudit } from "./support/native-wire-audit-options.mjs"
 
-for (const mode of ["disjoint", "source-symlink", "hardlink"])
-test(`Stage resource/source namespace respects physical aliases: ${mode}`, async t => {
+for (const withPackage of [false, true]) for (const mode of ["disjoint", "source-symlink", "hardlink"])
+test(`Stage resource/source namespace respects physical aliases: ${mode} (configured-package=${withPackage})`, async t => {
   const physicalAlias = mode === "source-symlink", hardlink = mode === "hardlink"
   const auditRoot = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-resource-namespace-audit-"))
   const audit = path.join(auditRoot, "wire.jsonl")
@@ -35,10 +35,11 @@ test(`Stage resource/source namespace respects physical aliases: ${mode}`, async
     fs.writeFileSync(path.join(f.workspace, next), text); names[name] = next
   }
   fs.writeFileSync(path.join(f.workspace, "build-profile.json5"), JSON.stringify({
-    app: { products: [{ name: "default" }] }, modules: [{ name: "entry", srcPath: "./entry",
+    app: { products: [{ name: "default", ...(withPackage ? { compileSdkVersion: "unmapped-sdk-alias" } : {}) }] }, modules: [{ name: "entry", srcPath: "./entry",
       targets: [{ name: "default", applyToProducts: ["default"] }] }] }))
   fs.writeFileSync(path.join(f.workspace, "entry/build-profile.json5"), JSON.stringify({
     targets: [{ name: "default", source: { sourceRoots: physicalAlias ? ["./src/main", "./src/linked"] : ["./src/main"] }, resource: { directories: ["./res"] } }] }))
+  if (withPackage) fs.writeFileSync(path.join(f.workspace, "entry/oh-package.json5"), "{name:'entry'}")
   const resource = path.join(f.workspace, "entry/res/base/element/string.json")
   fs.mkdirSync(path.dirname(resource), { recursive: true })
   fs.writeFileSync(resource, '{"string":[{"name":"title","value":"Before"}]}')
@@ -49,6 +50,7 @@ test(`Stage resource/source namespace respects physical aliases: ${mode}`, async
     fs.linkSync(resource, path.join(f.workspace, "entry/src/main/ets/ResourceAlias.ets"))
   }
   await initializeReadinessFixture(f, hardlink ? 3 : 2)
+  assert.equal(f.initialPreparation.semanticState, withPackage && !physicalAlias ? "partial" : "degraded")
   const main = f.uri(names["Main.ets"])
   f.session.openDocument({ uri: main, version: 1, text: f.sources["Main.ets"] })
   const definition = () => f.session.request("textDocument/definition", { textDocument: { uri: main },

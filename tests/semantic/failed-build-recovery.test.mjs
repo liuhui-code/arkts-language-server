@@ -239,6 +239,9 @@ test("real in-build cancellation retains a completed Program until normal owner 
     const before = f.state()
     f.setFault("pause")
     const id = await cancelEntered(f, "arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+    // The cancelled waiter ends independently of the project-owned commit.
+    // A queued public read observes its actual completion without building it.
+    assert.equal((await f.readiness(false)).result.semanticState, "ready")
     t.diagnostic(JSON.stringify({ afterCancel: f.state() }))
     assert.equal(f.state().completed, before.completed + 1)
     assert.ok(f.state().projectRefs > 0, "the successfully committed Program owns these leases")

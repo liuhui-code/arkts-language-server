@@ -78,6 +78,8 @@ test("client cancellation cannot hide a cleanup ownership failure from later rec
   const cancelled = await pending
   f.report.observations.cancelled = cancelled
   assert.equal(cancelled.error?.code, -32800)
+  await until(() => f.read("audit-release.json").remaining === 0,
+    "the project-owned preparation to encounter its real cleanup failure")
   assert.equal(f.read("audit-release.json").remaining, 0, "cleanup exception must occur after the actual cancellation")
   f.report.observations.afterCancellation = f.read("build-state.json")
   const retries = []

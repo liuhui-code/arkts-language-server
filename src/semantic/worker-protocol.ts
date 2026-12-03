@@ -52,32 +52,8 @@ export type SemanticWorkerMutationKind =
   | SemanticWorkerDocumentMutationKind
   | "workspaceFilesChanged"
 
-export const SEMANTIC_WORKER_METHODS = Object.freeze([
-  "complete",
-  "resolveCompletion",
-  "define",
-  "typeDefinitions",
-  "implementations",
-  "references",
-  "prepareRename",
-  "rename",
-  "documentHighlights",
-  "inlayHints",
-  "foldingRanges",
-  "formatDocument",
-  "documentSymbols",
-  "diagnose",
-  "codeActions",
-  "resolveCodeAction",
-  "hover",
-  "signatureHelp",
-  "prepareCallHierarchy",
-  "outgoingCalls",
-  "incomingCalls",
-  "semanticReadiness",
-] as const)
-
-export type SemanticWorkerMethod = typeof SEMANTIC_WORKER_METHODS[number]
+export { SEMANTIC_WORKER_METHODS, type SemanticWorkerMethod } from "./semantic-worker-methods.js"
+import { SEMANTIC_WORKER_METHODS, type SemanticWorkerMethod } from "./semantic-worker-methods.js"
 
 export type SemanticWorkerJsonValue =
   | null
@@ -265,6 +241,7 @@ export interface SemanticWorkerRequestArgsByMethod {
       readonly trimFinalNewlines?: boolean
     }
   }
+  readonly prepareDocument: Readonly<Record<string, never>>
   readonly documentSymbols: Readonly<Record<string, never>>
   readonly diagnose: Readonly<Record<string, never>>
   readonly codeActions: { readonly range: SemanticWorkerRange }
@@ -570,7 +547,7 @@ export function decodeSemanticWorkerRequest(value: unknown): SemanticWorkerReque
     ? decodePositionArgs(input.args)
     : input.method === "outgoingCalls" || input.method === "incomingCalls"
       ? decodeCallHierarchyFollowupArgs(input.args)
-      : input.method === "semanticReadiness" ? decodeRequestArgs(input.method, input.args) : undefined
+      : input.method === "semanticReadiness" || input.method === "prepareDocument" ? decodeRequestArgs(input.method, input.args) : undefined
   const canonicalArgs = canonicalizeJson(
     input.args,
     MAX_SEMANTIC_WORKER_ARGS_BYTES,
@@ -731,6 +708,7 @@ export function decodeSemanticWorkerResponseForMethod<Method extends SemanticWor
     method === "outgoingCalls" || method === "incomingCalls" || method === "semanticReadiness",
   )
   if (method === "semanticReadiness") assertSemanticReadinessResponse(response, invalidResponse, expectedRootUri, isCanonicalSemanticWorkerFileUri)
+  if (response.ok && method === "prepareDocument" && typeof response.value !== "boolean") throw invalidResponse()
   if (!response.ok) {
     return response as SemanticWorkerMethodResponse<Method>
   }
@@ -1073,6 +1051,7 @@ function decodeRequestArgs(
       return decodeFoldingRangeArgs(value)
     case "formatDocument":
       return decodeFormattingArgs(value)
+    case "prepareDocument":
     case "documentSymbols":
     case "diagnose":
       return decodeEmptyArgs(value)

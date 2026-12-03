@@ -1,3 +1,4 @@
+import { prepareOpenedGroup } from "./prepare-opened-group.js"
 import { runPrepareRenameQuery, runRenameQuery } from "./rename-query.js"
 import { runCodeActions, runCodeActionResolve } from "./code-action-query.js"
 import { trySourceLocalNavigation } from "./source-local-navigation.js"
@@ -116,6 +117,10 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     return this.engines.runtimeStats()
   }
 
+  async prepareOpenGroup(document: DocumentSnapshot, signal?: AbortSignal): Promise<boolean> {
+    return prepareOpenedGroup(document, signal, this.engines, () => this.prepare(document, { line: 0, character: 0 }, false,
+      this.interactiveProjectRootProfile, [], "query-inputs", true).engine)
+  }
   async semanticReadiness(query: SemanticReadinessQuery) { return this.projectPreparation.read(query, this.projects, this.documents, this.engines) }
   restoreInitialPreparation(rootUri: string): void { this.projectPreparation.restoreCompleted(rootUri) }
 
@@ -466,17 +471,16 @@ export class LegacySemanticEngine implements SemanticEnginePort {
       prepare: (...args) => this.prepare(...args, "query-inputs"),
     }
   }
-
   private prepare(
     document: DocumentSnapshot,
     position: TextPosition,
     includeWorkspaceFiles: boolean | "definition-fallback" = false,
     projectRootProfile = this.interactiveProjectRootProfile,
     additionalSemanticRoots: readonly string[] = [],
-    certifyReadiness: boolean | "query-inputs" = true,
+    certifyReadiness: boolean | "query-inputs" = true, requireGroup = false,
   ) {
     return prepareInteractiveContext(this.documents, this.engines, this.projects, document, position,
-      { includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots, certifyReadiness })
+      { includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots, certifyReadiness, requireGroup })
   }
 
   private prepareCallHierarchySource(

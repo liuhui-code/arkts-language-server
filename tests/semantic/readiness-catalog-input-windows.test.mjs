@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { createReadinessFixture } from '../support/semantic-readiness-lsp.mjs'
 for(const [stage,kind,catalogued=false] of [['root','source'],['root','sdk'],['pre','sdk'],['root','namespace'],['pre','source'],['pre-after','source'],['pre-after','source',true],['root','namespace',true]]) test(`readiness refresh preserves original catalog authority (${stage}, ${kind}${catalogued?", already catalogued":""})`,{timeout:30000},async t=>{
- const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')} --require=${path.resolve('tests/fixtures/readiness-catalog-scan-window.cjs')}`})
+ const {session,sdk,workspace,directory,uri,rootUri,events}=createReadinessFixture(t,{ARKTS_QUERY_INPUT_CONSISTENCY:'strict-disk',ARKTS_BENCHMARK_CONTROL:'0',ARKTS_MEMORY_BUDGET_MB:'4096',ARKTS_REFERENCES_RESIDENT_FAST_PATH:'1',NODE_OPTIONS:`--require=${path.resolve('tests/fixtures/sdk-diagnostic-source-mutation.cjs')} --require=${path.resolve('tests/fixtures/readiness-catalog-scan-window.cjs')}`})
  const main="import { Model } from './ZZModel'\nconst model = new Model()\nexport const current = model.markerOld\n"
  fs.writeFileSync(path.join(workspace,'Main.ets'),main);fs.writeFileSync(path.join(workspace,'ZZModel.ets'),'export class Model { markerOld: number = 1 }\n')
  for(let i=0;i<400;i++)fs.writeFileSync(path.join(workspace,`Filler${String(i).padStart(4,'0')}.ets`),`export const filler${i} = ${i}\n`)

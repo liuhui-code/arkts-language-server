@@ -5,9 +5,9 @@ import test from "node:test"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-test("hot navigation reuses original versioned fact entries while still checking physical freshness",
+for (const consistency of [undefined, "strict-disk"]) test(`hot navigation reuses original versioned fact entries with current inputs (${consistency ?? "snapshot"})`,
   { timeout: 40_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/closed-fact-entry-iteration.cjs"))}` })
     for (let i = 0; i < 96; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `import "./Box"\nimport "./Unused${(i + 1) % 96}"\nexport const value${i} = ${i}\n`)
@@ -27,6 +27,8 @@ test("hot navigation reuses original versioned fact entries while still checking
     assert.equal(rows.length, 3)
     assert.equal(rows.at(-1).enumerations, 0, "unchanged declared load facts must not be copied into new arrays on every query/final scan")
     fs.writeFileSync(path.join(sourceRoot, "Global.ets"), "class ChangedThing { selected: number = 1 }\n")
+    if (consistency === undefined) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 2 }] } })
     const fresh = await f.session.request("textDocument/typeDefinition", params)
     if (fresh.error) assert.equal(fresh.error.code, -32803, JSON.stringify(fresh))
     else assert.deepEqual(fresh.result, [])

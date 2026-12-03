@@ -78,10 +78,10 @@ test("call hierarchy preserves a genuine whole-module top-level caller and follo
     }
   })
 
-test("promoted call hierarchy refreshes overlay call sites and detects an unnotified unopened caller removal",
+for (const notify of [true, false]) test(`promoted call hierarchy refreshes overlay and closed caller changes (watched=${notify})`,
   { timeout: 60_000 }, async t => {
     const fixture = createFixture(t)
-    const session = await startSession(t, fixture, true)
+    const session = await startSession(t, fixture, true, { ARKTS_QUERY_INPUT_CONSISTENCY: notify ? undefined : "strict-disk" })
     await warmAndPromote(session, fixture)
     const before = await assertCalls(session, fixture)
     const caller = `// changed caller 😀\n${fixture.sources["ZCaller.ets"]}`
@@ -94,6 +94,8 @@ test("promoted call hierarchy refreshes overlay call sites and detects an unnoti
     await assertCalls(session, fixture, { caller })
     assert.deepEqual((await diagnostic(session, fixture.uri("ZCaller.ets"), 2)).params.diagnostics, [])
     fs.writeFileSync(path.join(fixture.workspace, "ZHidden.ets"), "export function hidden(): number { return 0 }\n")
+    if (notify) session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: fixture.uri("ZHidden.ets"), type: 2 }] } })
     await assertCalls(session, fixture, { caller, hidden: null })
     assert.deepEqual((await session.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })
   })

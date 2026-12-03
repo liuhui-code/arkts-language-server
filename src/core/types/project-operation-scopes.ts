@@ -97,6 +97,7 @@ export class ProjectOperationScopes {
     const dependencyFreeOmissions = this.dependencies?.nativeSafe(allowed, selected)
       ?? allowed.every(file => selected.has(file) || this.facts.get(file)?.role.dependencyFree === true)
     const proof: OperationScopeProof = { options: this.options, projected, fallbackRoots: allowed,
+      validationDomain: this.dependencies?.validationDomain(),
       nativePackageBaseline: dependencyFreeOmissions ? this.profile.nativePackages : undefined,
       fallback: () => { this.fullScopes.add(groupId) }, current: () => {
         if (this.revision !== revision || this.generation() !== generation || !this.sameMembership(workspace, membership)) return false

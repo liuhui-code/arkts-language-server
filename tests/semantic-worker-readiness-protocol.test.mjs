@@ -377,3 +377,21 @@ test("managed source namespace mutations retain immutable bounded proofs and rej
   directory.ino = "9"
   assert.equal(decoded.managedSourceNamespaces[0].ino, "2")
 })
+
+
+test("document preparation is a bounded versioned internal command, never a root readiness certificate", t => {
+  const protocol = buildDriver(t)
+  const request = { protocol: protocol.SEMANTIC_WORKER_PROTOCOL_VERSION, epoch: 1, id: 1,
+    requiredRevision: 0, method: "prepareDocument", uri: rootUri + "/Main.ets", expectedDocumentVersion: 1,
+    args: {}, cancelCell: protocol.createSemanticWorkerCancellationCell() }
+  assert.deepEqual(protocol.decodeSemanticWorkerRequest(request).args, {})
+  for (const args of [{ prepare: true }, { position: undefined }, { document: {} }])
+    assert.throws(() => protocol.decodeSemanticWorkerRequest({ ...request, args }))
+  assert.throws(() => protocol.decodeSemanticWorkerRequest({ ...request, expectedDocumentVersion: null }))
+  for (const value of [true, false]) assert.equal(protocol.decodeSemanticWorkerResponseForMethod("prepareDocument",
+    success(protocol, value, { documentVersion: 1 })).value, value)
+  for (const value of [unprepared(), ready(), null, {}])
+    assert.throws(() => protocol.decodeSemanticWorkerResponseForMethod("prepareDocument", success(protocol, value, { documentVersion: 1 })))
+  assert.throws(() => protocol.decodeSemanticWorkerRequest({ ...request, method: "semanticReadiness", uri: rootUri,
+    expectedDocumentVersion: null, args: { prepare: true, prepareDocument: { uri: request.uri, version: 1 } } }))
+})

@@ -115,7 +115,8 @@ for (const sdkMutation of [false, true, "source-reset-control", "late", "late-co
     { timeout: 30_000 }, async t => {
       const { session, sdk, workspace, directory, rootUri, uri, events } = createReadinessFixture(t, {
         ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: "4096", ARKTS_REFERENCES_RESIDENT_FAST_PATH: "1",
-        NODE_OPTIONS: `--require=${path.resolve("tests/fixtures/sdk-diagnostic-source-mutation.cjs")}`,
+        NODE_OPTIONS: [`--require=${path.resolve("tests/fixtures/sdk-diagnostic-source-mutation.cjs")}`,
+          ...(sdkMutation === "late-construction-failure" ? [`--require=${path.resolve("tests/fixtures/sdk-witness-publication.cjs")}`] : [])].join(" "),
       })
       const main = marker => `import { Model } from './ZZModel'\nconst model = new Model()\nexport const current = model.${marker}\n`
       fs.writeFileSync(path.join(workspace, "Main.ets"), main("markerOld"))
@@ -135,6 +136,12 @@ for (const sdkMutation of [false, true, "source-reset-control", "late", "late-co
       fs.writeFileSync(path.join(directory, "arm-sdk-mutation.json"), JSON.stringify({ sdkMutation: sdkMutation === "source-reset-control" ? false : sdkMutation }))
       session.changeDocument({ uri: target, version: 2, text: main("markerOld") })
       const observed = path.join(directory, "sdk-mutated.json")
+      if (sdkMutation === "late-construction-failure") {
+        const entered = path.join(directory, "sdk-witness-write-entered"), gateDeadline = performance.now() + 5000
+        while (!fs.existsSync(entered) && performance.now() < gateDeadline) await new Promise(resolve => setTimeout(resolve, 5))
+        try { assert.ok(fs.existsSync(entered), "the actual witness write must enter"); assert.equal(fs.existsSync(observed), false, "published evidence must not expose incomplete JSON") }
+        finally { fs.writeFileSync(path.join(directory, "sdk-witness-write-resume"), "resume") }
+      }
       const deadline = performance.now() + 5_000
       while (!fs.existsSync(observed) && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
       assert.ok(fs.existsSync(observed), "the real background diagnostic must encounter the source mutation")

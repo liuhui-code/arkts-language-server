@@ -1,3 +1,4 @@
+import { committedInputsForRoot, type CommittedQueryInputs } from "../../project/committed-query-inputs.js"
 import { scopePathMetadata } from "./scope-path-metadata.js"
 import type { SourceReadOrigin } from "../../project/source-read-origin.js"
 import path from "node:path"
@@ -56,8 +57,12 @@ export class ScopeDependencyGraph {
   private proofSteps?: readonly Pick<ScopeBinding, "current">[]
   private readonly selections = new WeakMap<readonly string[], InfluenceSelection>()
   private readonly sdkRoots: readonly string[]
+  private committed?: { readonly inputs: CommittedQueryInputs; readonly input: number; readonly binding: number;
+    readonly lookup: number; readonly revision: number }
+  private scopeDomain?: { readonly input: number; readonly binding: number;
+    readonly revision: number; readonly value: object }
   constructor(private readonly env: ScopeDependencyEnvironment, private readonly checkpoint: () => void) {
-    this.bindings = new ScopeModuleBindings(env, checkpoint)
+    this.bindings = new ScopeModuleBindings(env, checkpoint, () => this.validationDomain())
     this.sdkRoots = env.sdkRoots.map(file => path.resolve(file))
   }
 
@@ -65,6 +70,7 @@ export class ScopeDependencyGraph {
     overlay: (file: string) => boolean, origin?: (file: string) => SourceReadOrigin | undefined, delta?: ScopeRoleDelta): void {
     withPreparationInputValidation(() => {
       try {
+        if (roles === this.roles && this.committedCurrent()) return
         this.bindings.observeOverlayInputs(workspace.overlayPaths, overlay)
         this.bindings.observeSourceOrigins(origin)
         const aliases = JSON.stringify([...(workspace.overlayPaths ?? [])].filter(([file, alias]) => file !== alias))
@@ -141,10 +147,11 @@ export class ScopeDependencyGraph {
       this.globals = cached.globals; this.natives = cached.natives
       return cached.roots
     }
-    const independent = independentMandatoryGlobals(this.env, this.nodes, allowed, this.checkpoint)
+    const members = scopePathMetadata(allowed)
+    const independent = independentMandatoryGlobals(this.env, this.nodes, members.byIdentity.keys(), this.checkpoint)
     this.independent = independent.size > 0
     this.effects(independent)
-    const roots = Object.freeze(allowed.filter(file => this.globals.has(resolvedPathIdentity(file)) || this.natives.has(resolvedPathIdentity(file))))
+    const roots = members.select((_file, identity) => this.globals.has(identity) || this.natives.has(identity))
     if (!this.rebuilding && allowed.every(file => path.isAbsolute(file))
       && scopeBaselineInputsCurrent(this.env, this.checkpoint)) this.selections.set(allowed, {
       revision: this.revision, paths: Object.freeze([...allowed]), roots,
@@ -180,16 +187,32 @@ export class ScopeDependencyGraph {
   }
   proof(): () => boolean {
     const revision = this.revision, inputRevision = this.inputRevision, bindings = this.bindings.revision, independent = this.independent
+    const domain = this.validationDomain()
     return () => withPreparationInputValidation(() => !this.rebuilding && revision === this.revision && inputRevision === this.inputRevision && bindings === this.bindings.revision
+      && (domain === undefined || domain === this.validationDomain())
       && (!independent || scopeBaselineInputsCurrent(this.env, this.checkpoint))
       && this.currentNodes(), () => { throw new SemanticInputUnavailableError() })
   }
 
-  /** The mandatory proof walk also discovers stale node consumers. It never
-   * treats a watch event or an unchanged topology version as freshness. */
+  /** Pure closed-graph version, never a current-input boolean or a child plan. */
+  validationDomain(): object | undefined {
+    if (this.rebuilding || this.topologyDirty) return undefined
+    const previous = this.scopeDomain
+    if (previous?.input === this.inputRevision && previous.binding === this.bindings.revision
+      && previous.revision === this.revision) return previous.value
+    this.scopeDomain = { input: this.inputRevision, binding: this.bindings.revision,
+      revision: this.revision, value: {} }
+    return this.scopeDomain.value
+  }
+
+  /** Strict validation discovers stale consumers. Snapshot queries may reuse the
+   * same committed Store input; a watch event or topology version alone is insufficient. */
   private currentNodes(failed?: Set<string>): boolean {
     this.checkpoint()
-    return memoizeRequestInputComposition(this, this.inputRevision, this.bindings.revision, () => {
+    const committed = committedInputsForRoot(this.env.rootPath)
+    if (committed && !committed.current()) return false
+    if (this.committedCurrent(committed)) return true
+    const result = memoizeRequestInputComposition(this, this.inputRevision, this.bindings.revision, () => {
       const input = this.inputRevision, binding = this.bindings.revision, lookup = this.bindings.inputRevision
       const unchanged = () => input === this.inputRevision && binding === this.bindings.revision
         && lookup === this.bindings.inputRevision
@@ -219,10 +242,22 @@ export class ScopeDependencyGraph {
       }
       return valid && unchanged()
     })
+    if (result && committed?.current() && !this.rebuilding && !this.topologyDirty) this.committed = {
+      inputs: committed, input: this.inputRevision, binding: this.bindings.revision,
+      lookup: this.bindings.inputRevision, revision: this.revision,
+    }
+    return result
+  }
+
+  private committedCurrent(inputs = committedInputsForRoot(this.env.rootPath)): boolean {
+    const state = this.committed
+    return !!inputs && state?.inputs === inputs && inputs.current() && !this.rebuilding && !this.topologyDirty
+      && state.input === this.inputRevision && state.binding === this.bindings.revision
+      && state.lookup === this.bindings.inputRevision && state.revision === this.revision
   }
 
   /** Pure topology: each original closed binding appears at its first position.
-   * Every walk executes these callbacks anew; no observation or validity is cached.
+   * Physical walks execute these callbacks anew; the vector caches no validity.
    * Failed-source discovery keeps the original per-node walk to mark all importers. */
   private validationSteps(): readonly Pick<ScopeBinding, "current">[] {
     if (this.proofSteps) return this.proofSteps
@@ -290,13 +325,13 @@ export class ScopeDependencyGraph {
         const binding = this.bindings.resolve(name, file)
         node.bindings.push(binding)
         node.native ||= binding.native || binding.opaque
-        if (binding.file) node.edges.push(path.resolve(binding.file))
+        if (binding.file) node.edges.push(resolvedPathIdentity(binding.file))
       }
       for (const name of node.role.references) {
         const binding = this.bindings.resolve(name.startsWith(".") ? name : "./" + name, file)
         node.bindings.push(binding)
         node.native ||= binding.native || binding.opaque
-        if (binding.file) node.edges.push(path.resolve(binding.file))
+        if (binding.file) node.edges.push(resolvedPathIdentity(binding.file))
         else node.native = true
       }
     }

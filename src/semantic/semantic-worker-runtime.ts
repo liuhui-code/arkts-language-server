@@ -249,7 +249,6 @@ function applyMutation(mutation: SemanticWorkerMutation): void {
     appliedRevision: mutation.revision,
   })
 }
-
 async function answerRequest(request: SemanticWorkerRequest): Promise<void> {
   const rootUri = roots.get(request.epoch)
   const appliedRevision = appliedRevisions.get(request.epoch) ?? 0
@@ -292,6 +291,7 @@ function invoke(
 ): Promise<unknown> {
   const signal = cancellationSignal(request.cancelCell)
   switch (request.method) {
+    case "prepareDocument": return engine.prepareOpenGroup(document, signal)
     case "complete": return valueOf(engine.complete({
       document,
       position: request.args.position,

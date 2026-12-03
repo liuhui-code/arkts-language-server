@@ -58,6 +58,29 @@ function metadataFixture(t) {
   return createRequire(import.meta.url)(outfile).scopePathMetadata
 }
 
+test("a selected immutable group preserves original spelling, duplicates and last-alias lookup", t => {
+  const metadata = metadataFixture(t), a = path.resolve("Alpha.ts")
+  const alias = path.dirname(a) + path.sep + "sub" + path.sep + ".." + path.sep + "Alpha.ts"
+  const source = Object.freeze([a, path.resolve("Other.ts"), alias, a, path.resolve("alpha.ts")])
+  const selected = metadata(source).select(file => !file.endsWith("Other.ts"))
+  assert.deepEqual(selected, source.filter(file => !file.endsWith("Other.ts")))
+  assert.ok(Object.isFrozen(selected))
+  const first = metadata(selected)
+  assert.equal(metadata(selected), first)
+  assert.deepEqual(first.entries, selected.map(file => [scopeIdentity(file), file]))
+  assert.equal(first.byIdentity.get(scopeIdentity(a)), a)
+})
+
+test("mutable membership changes and relative selections never borrow an old normalized scope", t => {
+  const metadata = metadataFixture(t), input = [path.resolve("Alpha.ts")]
+  const selected = metadata(input).select(() => true)
+  input.push(path.resolve("Beta.ts"))
+  assert.equal(selected.length, 1)
+  assert.equal(metadata(input).entries.length, 2)
+  const relative = metadata(Object.freeze(["Alpha.ts"])).select(() => true)
+  assert.notEqual(metadata(relative), metadata(relative), "a relative selection remains cwd-dependent")
+})
+
 test("scope metadata preserves every spelling and duplicate while root lookup retains its last spelling", t => {
   const metadata = metadataFixture(t)
   const a = path.resolve("Alpha.ts"), alias = path.dirname(a) + path.sep + "sub" + path.sep + ".." + path.sep + "Alpha.ts"

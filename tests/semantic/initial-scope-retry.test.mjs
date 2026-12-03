@@ -69,9 +69,9 @@ for (const [phase, replaceSdk, editFact] of [["roles", false, false], ["bindings
   })
 
 
-test("client cancellation interrupts repeated scope validation and the same Worker recovers",
+for (const consistency of [undefined, "strict-disk"]) test(`scope reuse skips repeated validation while strict validation stays cancellable (${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-checkpoint-count.cjs"))}` })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `import "./Unused${(i + 1) % 400}"\nexport const value${i} = ${i}\n`)
@@ -90,15 +90,24 @@ test("client cancellation interrupts repeated scope validation and the same Work
     }
     fs.writeFileSync(path.join(f.directory, "arm-scope-checkpoint"), "armed")
     f.session.transport.send({ jsonrpc: "2.0", id: 50, method: "textDocument/typeDefinition", params })
-    await waitFor("scope-checkpoint-paused")
-    f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 50 } })
-    try {
-      await waitFor("scope-checkpoint-cancel-observed")
-      assert.equal(fs.readFileSync(path.join(f.directory, "scope-checkpoint-cancel-observed"), "utf8"), "1",
-        "observe real client-cancellation delivery to the shared cell before releasing the Worker")
-    } finally { fs.writeFileSync(path.join(f.directory, "resume-scope-checkpoint"), "resume") }
-    const cancelled = await f.session.transport.response(50, 10_000)
-    assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
+    if (consistency === "strict-disk") {
+      await waitFor("scope-checkpoint-paused")
+      f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 50 } })
+      try {
+        await waitFor("scope-checkpoint-cancel-observed")
+        assert.equal(fs.readFileSync(path.join(f.directory, "scope-checkpoint-cancel-observed"), "utf8"), "1",
+          "observe real client-cancellation delivery to the shared cell before releasing the Worker")
+      } finally { fs.writeFileSync(path.join(f.directory, "resume-scope-checkpoint"), "resume") }
+      const cancelled = await f.session.transport.response(50, 10_000)
+      assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
+    } else {
+      const current = await f.session.transport.response(50, 10_000)
+      assert.equal(current.error, undefined, JSON.stringify(current))
+      assert.deepEqual(current.result, first.result)
+      assert.equal(fs.existsSync(path.join(f.directory, "scope-checkpoint-paused")), false,
+        "a committed repeated query must not re-enter the full physical scope walk")
+      fs.rmSync(path.join(f.directory, "arm-scope-checkpoint"))
+    }
     const recovered = await f.session.request("textDocument/typeDefinition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, first.result)

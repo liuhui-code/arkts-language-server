@@ -274,7 +274,7 @@ test("early preparation cancellation publishes one terminal error and a new prep
     assert.ok(!session.transport.messages.some(message => message.id === id), "no duplicate cancelled terminal")
   })
 
-test("cancelling an entered preparation input check interrupts the compiler and recovery stays exact",
+test("cancelling a preparation waiter preserves its project-owned compiler input check and exact results",
   { timeout: 45_000 }, async t => {
     const fixture = await startReadinessFixture(t)
     const { session, rootUri, workspace, events, sources, uri } = fixture
@@ -302,12 +302,12 @@ test("cancelling an entered preparation input check interrupts the compiler and 
     // A queued status drains the old Worker operation before interpreting its trace.
     const status = await session.request("arkts/semanticReadiness", { rootUri, prepare: false }, { timeoutMs: 20_000 })
     assert.equal(status.error, undefined, JSON.stringify(status.error))
-    assert.notEqual(status.result.semanticState, "ready")
-    assert.equal(status.result.semanticGeneration, null)
+    assert.equal(status.result.semanticState, "ready")
+    assert.equal(status.result.coverage.projectSources, 3)
     const checks = events().filter(e => e.sourcePath === heavyPath && e.event.startsWith("semantic.readiness.input-check."))
-    assert.ok(checks.some(e => e.event === "semantic.readiness.input-check.interrupted" && e.compilerCancelled === true),
-      `cancellation must throw inside Program.getSemanticDiagnostics, not discard a completed check: ${JSON.stringify(checks)}`)
-    assert.ok(!checks.some(e => e.event === "semantic.readiness.input-check.complete"))
+    assert.ok(checks.some(e => e.event === "semantic.readiness.input-check.complete"), JSON.stringify(checks))
+    assert.ok(!checks.some(e => e.event === "semantic.readiness.input-check.interrupted"),
+      "cancelling a subscriber must not cancel the project owner's compiler token")
     const recovered = await session.request("arkts/semanticReadiness", { rootUri, prepare: true }, { timeoutMs: 20_000 })
     assert.equal(recovered.result?.semanticState, "ready", JSON.stringify(recovered))
     assert.equal(recovered.result.coverage.projectSources, 3)

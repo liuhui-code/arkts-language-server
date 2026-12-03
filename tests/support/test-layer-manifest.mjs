@@ -1,3 +1,4 @@
+import { inputProofUnitTests } from "./input-proof-test-entries.mjs"
 import { navigationInputBundleTests } from "./navigation-input-test-entries.mjs"
 import { workspaceCacheUnitTests } from "./workspace-cache-test-entries.mjs"
 import { queryCacheUnitTests, queryCacheBundleTests } from "./query-cache-test-entries.mjs"
@@ -14,22 +15,7 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/normalized-source-paths.test.mjs",
       "tests/worker-log-delivery.test.mjs",
       "tests/semantic-worker-request-error.test.mjs",
-      "tests/membership-validation-union.test.mjs",
-      "tests/loaded-fact-entry-snapshots.test.mjs",
-      "tests/membership-proof-renewal.test.mjs",
-      "tests/typescript-host-root-metadata.test.mjs",
-      "tests/loaded-configuration-witness-lifetime.test.mjs",
-      "tests/configuration-source-plan.test.mjs",
-      "tests/source-role-pool.test.mjs",
-      "tests/scope-role-delta.test.mjs",
-      "tests/project-membership-fact-delta.test.mjs",
-      "tests/overlay-document-map.test.mjs",
-      "tests/typed-source-observation.test.mjs",
-      "tests/final-source-observation.test.mjs",
-      "tests/configuration-fact-comparison.test.mjs",
-      "tests/membership-final-consumption.test.mjs",
-      "tests/source-read-provenance.test.mjs",
-      "tests/source-reset-admission-lifetime.test.mjs",
+      ...inputProofUnitTests,
       ...queryCacheUnitTests,
       "tests/arkts-document-formatter.test.mjs",
       "tests/artifact-manifest.test.mjs",
@@ -130,6 +116,7 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/semantic-worker-call-hierarchy-protocol.test.mjs",
       "tests/semantic-worker-call-hierarchy-results-protocol.test.mjs",
       "tests/semantic-worker-protocol.test.mjs",
+      "tests/semantic-worker-methods.test.mjs",
       "tests/semantic-worker-reference-mode-protocol.test.mjs",
       "tests/semantic-worker-disk-source-protocol.test.mjs",
       "tests/semantic-worker-readiness-protocol.test.mjs",

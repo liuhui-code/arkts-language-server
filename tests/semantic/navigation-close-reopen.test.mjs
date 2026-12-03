@@ -92,9 +92,9 @@ test("an unchanged reopen still rejects an SDK mutation after the actual compile
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
   })
 
-test("an unchanged reopen cannot keep a dependency whose parent now points outside the workspace",
+for (const consistency of [undefined, "strict-disk"]) test(`an unchanged reopen rejects an outside dependency and recovers its unresolved control (${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const f = await start(t, {}, workspace => {
+    const f = await start(t, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency }, workspace => {
       fs.mkdirSync(path.join(workspace, "dep"))
       fs.writeFileSync(path.join(workspace, "dep/Target.ets"), "export function neverQueried(): number { return 1 }\n")
     })
@@ -115,9 +115,18 @@ test("an unchanged reopen cannot keep a dependency whose parent now points outsi
     fs.renameSync(source, outside)
     fs.symlinkSync(outside, source, process.platform === "win32" ? "junction" : "dir")
     f.session.openDocument({ uri, version: 1, text })
-    const rejected = await f.session.request("textDocument/definition", {
+    let rejected = await f.session.request("textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 },
     })
+    if (consistency === undefined) {
+      assert.equal(rejected.error?.code, -32803, JSON.stringify(rejected))
+      assert.equal(rejected.result, undefined, "the original unproven request cannot be restamped")
+      const staleId = rejected.id
+      rejected = await f.session.request("textDocument/definition", {
+        textDocument: { uri }, position: { line: 1, character: 25 },
+      })
+      assert.notEqual(rejected.id, staleId, "resynchronization serves a new request")
+    }
     assert.equal(rejected.error, undefined, JSON.stringify(rejected))
     assert.deepEqual(rejected.result, unresolved.result,
       "retargeting outside the workspace must match the compiler's unresolved-module control")

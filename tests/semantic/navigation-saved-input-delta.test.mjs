@@ -66,7 +66,7 @@ for (const mode of ["overlay-only", "disk-only", "overlay-and-disk"]) test(
 for (const notifyDisk of [true, false]) test(notifyDisk
   ? "watched disk plus overlay preserves both fresh inputs in a local fact pass"
   : "an unnotified changed catalog rejects its old capture then a fresh query updates both inputs", { timeout: 40_000 }, async t => {
-  const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+  const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: notifyDisk ? undefined : "strict-disk",
     NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/graph-node-retention.cjs"))}` })
   const uri = f.uri(`${folder}/Main.ets`), file = path.join(sourceRoot, "Unused35.ts")
   const old = fs.readFileSync(file, "utf8"), current = main + "\nexport const mixed = new CrossFact()\n"
@@ -115,7 +115,7 @@ for (const notifyDisk of [true, false]) test(notifyDisk
 
 test("a completed physical refresh before watch delivery preserves the complete fact delta",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/graph-node-retention.cjs"))}` })
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)

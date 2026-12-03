@@ -74,6 +74,7 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
     readonly projectRootProfile: "closure" | "current"
     readonly additionalSemanticRoots: readonly string[]
     readonly certifyReadiness: boolean | "query-inputs"
+    readonly requireGroup?: boolean
   }) {
   const { projectRootProfile, additionalSemanticRoots } = options
   const certifyReadiness = options.certifyReadiness !== false, refreshReadiness = options.certifyReadiness === true
@@ -92,7 +93,8 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
       includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots)
     if (refreshReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
       || !engines.hasSemanticGroups(workspace.rootPath))) refreshInteractiveReadiness(documents, engines, workspace, prepared.catalogPreparation)
-    return { engine: includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(workspace.rootPath, prepared.position.path) ? engines.prepare(workspace)
+    return { engine: options.requireGroup ? engines.prepareInteractive(workspace, () => documents.membershipFor(workspace.rootPath), certifyReadiness, true)
+      : includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(workspace.rootPath, prepared.position.path) ? engines.prepare(workspace)
       : engines.prepareInteractive(workspace, () => documents.membershipFor(workspace.rootPath), certifyReadiness), position: prepared.position }
   }
   const workspace = projects.projectFor(document.uri)
@@ -104,7 +106,8 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
     includeWorkspaceFiles, projectRootProfile, additionalSemanticRoots), catalogPreparation)
   if (refreshReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
     || !engines.hasSemanticGroups(prepared.rootPath))) refreshInteractiveReadiness(documents, engines, prepared, catalogPreparation)
-  const engine = includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(prepared.rootPath, legacyPosition.path) ? engines.prepare(prepared)
+  const engine = options.requireGroup ? engines.prepareInteractive(prepared, () => documents.membershipFor(prepared.rootPath), certifyReadiness, true)
+    : includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(prepared.rootPath, legacyPosition.path) ? engines.prepare(prepared)
     : engines.prepareInteractive(prepared, () => documents.membershipFor(prepared.rootPath), certifyReadiness)
   return { engine, position: legacyPosition }
 }

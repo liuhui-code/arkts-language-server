@@ -38,6 +38,9 @@ native/external及分配器保留页共同影响它。固定4GiB预算可能在�
 
 ## 修订关系
 
+- 2026-12-03 [ADR0065](0065-first-group-derivation-and-demand-preparation.md)的首次组复用/按需准备
+  不恢复默认RSS预算，不新增固定组数/TTL；仅提前准备实际需求，继续沿原lease/dispose生命周期。
+
 - 明确替代ADR0018的“默认4GiB”及ADR0019中默认由压力决定驻留的部分；
   预算显式配置时，其分级/滞回/活动保护合同继续有效。
 - ADR0015的完整resident复用等默认不撤销；压力相关自动路线在无预算时不因RSS生效。

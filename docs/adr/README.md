@@ -170,6 +170,14 @@ links the current per-feature status; focused and full verification remain disti
 
 - [0061：完整SDK补全scope与完整READY owner隔离](0061-completion-operation-scope-and-readiness-owner.md) — Proposed；模块路由及必需根预热已实施，根完整READY保留；规模计时与失败分账已记录，最终验证中。
 
+- [0062：冷Worker准备归属与独立执行期限](0062-cold-worker-preparation-admission-and-deadlines.md) — Proposed，用户授权实现；实际prepare默认1800秒为用户明确决定，普通业务30秒、posted队列180秒及恢复窗口/次数保持独立。
+
+- [0063：原完整作用域消费闭合语法元数据证明](0063-owned-scope-metadata-validation.md) — Proposed，用户授权实现；原最终核验与磁盘权威不变，真实收益及完整候选验证中。
+
+- [0065：首次组派生复用与按需求准备](0065-first-group-derivation-and-demand-preparation.md) — Proposed，用户授权P1/P2；保留SDK-partial能力、原取消/恢复与预算，首次成本/UI验收分列。
+- [0064：默认交互的已提交输入一致性](0064-committed-input-query-consistency.md) — Proposed，用户明确授权实施；
+  修订0019默认逐请求全盘物理复验，保留严格模式、初始化/重同步及路径安全，回归和规模验收进行中。
+
 ## 2026-11-30 integration candidate validation
 
 ADR0053–0057及0059–0061对应当前集成候选已完成本地最终`pnpm check:fast`2933/2933，零skip/cancel/todo；1135输入、5产物、73资产前后未变。各ADR仍为Proposed，独立审阅/平台CI状态由实际PR记录，不追认Accepted。ADR0058仅保留未采纳实验的历史文档，本轮没有将该实验实现纳入产品。合成20K补全规模对照不代替Photos/API20、Windows/Zed UI或正式耐久验收；详情与全局资格长尾仍未关闭。见[最终验证](../reports/2026-11-30-completion-admission-and-rollback.md)。

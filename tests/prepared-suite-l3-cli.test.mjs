@@ -4,6 +4,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { pathToFileURL } from "node:url"
 
 import { capturePreparedIdentity } from "../scripts/bench/prepared-suite-input.mjs"
 import { sha256File } from "../scripts/bench/reference-replay-input.mjs"
@@ -121,12 +122,16 @@ test(earlyObservationTimer ? "prepared suite completes its real minimum post-evi
   const output = path.join(directory, "report.json")
   const registryProbe = path.join(directory, "registry-probe.jsonl")
   const timerReceipt = path.join(directory, "post-eviction-early-timer.json")
+  const postInitialReceipt = path.join(directory, "post-initial-readiness.json")
   suite.runtime.env.ARKTS_L01_REGISTRY_PROBE_FILE = registryProbe
   fs.writeFileSync(input, JSON.stringify(suite))
   const run = spawnSync(process.execPath, [runner, "--prepared-suite", input, "--out", output],
     { encoding: "utf8", timeout: 60_000, ...(earlyObservationTimer ? { env: { ...process.env,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/prepared-observation-early-timer.cjs"))}`,
       ARKTS_TEST_OBSERVATION_TIMER_MS: "120", ARKTS_TEST_OBSERVATION_TIMER_RECEIPT: timerReceipt,
+    } } : recoveredBeforeControl ? { env: { ...process.env,
+      NODE_OPTIONS: `--import=${JSON.stringify(pathToFileURL(path.resolve("tests/fixtures/prepared-after-initialization.mjs")).href)}`,
+      ARKTS_TEST_POST_INIT_RECEIPT: postInitialReceipt,
     } } : {}) })
   assert.equal(run.status, 1, `${run.stderr}\n${run.stdout}`)
   const report = JSON.parse(fs.readFileSync(output, "utf8"))
@@ -138,6 +143,13 @@ test(earlyObservationTimer ? "prepared suite completes its real minimum post-evi
   assert.equal(report.gateStatus.ready, "FAIL")
   assert.equal(report.gateStatus.latency, "BLOCKED")
   if (recoveredBeforeControl) {
+    const receipt = JSON.parse(fs.readFileSync(postInitialReceipt, "utf8"))
+    assert.equal(receipt.phase, "complete")
+    const initialComplete = report.serverEvents.find(event => event.event === "semantic.initialization.complete")
+    const explicit = report.serverEvents.find(event => event.event === "semantic.preparation.started" && event.origin === "explicit")
+    assert.ok(initialComplete && explicit && Date.parse(explicit.ts) >= Date.parse(initialComplete.ts),
+      "runtime budget admission must follow actual initialization, rather than join its exempt preparation")
+    t.diagnostic(JSON.stringify({ receipt, initialComplete: initialComplete.ts, explicitStart: explicit.ts }))
     const initialized = report.serverEvents.find(event => event.event === "semantic.initialization.started")
     const control = report.timeline.find(event => event.phase === "memory-pressure-request-start").timestamp
     assert.ok(report.serverEvents.some(event => event.event === "semantic.context.evict"

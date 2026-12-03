@@ -53,6 +53,11 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
     setInterval(() => { if (consume("exit")) process.exit(17) }, 10).unref()
     const post = wt.parentPort.postMessage.bind(wt.parentPort)
     wt.parentPort.postMessage = function(message, ...args) {
+      if (message?.ok !== undefined && jobs.getStore()?.method === "semanticReadiness"
+        && jobs.getStore()?.args?.prepare === false && consume("terminal")) {
+        fs.writeFileSync(path.join(directory, "unresponsive-entered.json"), JSON.stringify({ stage: "terminal", threadId: wt.threadId }))
+        return
+      }
       if (message?.appliedRevision && !("id" in message) && consume("mutation")) {
         fs.writeFileSync(path.join(directory, "unresponsive-entered.json"), JSON.stringify({
           stage: "mutation", threadId: wt.threadId }))

@@ -39,7 +39,7 @@ test("background diagnostics hand preparation facts to one independent final inp
 for (const completeSdk of [false, true]) {
   test(`a post-diagnostic final input change cannot publish stale errors and a fresh edit recovers (completeSdk=${completeSdk})`,
     { timeout: 40_000 }, async t => {
-      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
         ARKTS_TEST_MEMBER_RACE_AFTER_DIAG: "1",
         NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-member-input-race.cjs"))}` })
       if (completeSdk) {
@@ -107,7 +107,7 @@ test("completion details also hand original preparation facts to their actual qu
 for (const completeSdk of [false, true]) {
   test(`completion details reject a post-compiler membership change and a fresh list recovers (completeSdk=${completeSdk})`,
     { timeout: 40_000 }, async t => {
-      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+      const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
         ARKTS_TEST_MEMBER_RACE_AFTER_RESOLVE: "1",
         NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-member-input-race.cjs"))}` })
       if (completeSdk) {

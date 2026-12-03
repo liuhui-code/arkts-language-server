@@ -46,6 +46,7 @@ export function createDocumentDiagnostics({
 }: DiagnosticDependencies): DocumentDiagnostics {
   const pending = new Map<string, PendingDiagnostics>()
   const deferredUris = new Set<string>()
+  const preparationDeferred = new Set<string>()
   const workspaceEpochs = new Map<string, number>()
   const dirtyWorkspaces = new Map<string, number>()
   let refreshTimer: NodeJS.Timeout | undefined
@@ -113,6 +114,14 @@ export function createDocumentDiagnostics({
           diagnostics: result.value.map(toLspDiagnostic),
         })
       } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "preparation-pending") {
+          if (!controller.signal.aborted && !disposed && isCurrentWorkspace()
+            && pending.get(document.uri)?.controller === controller) {
+            preparationDeferred.add(document.uri)
+            connection.console.log(`ArkTS diagnostics deferred: ${error.message}`)
+          }
+          return
+        }
         const contentModified = error instanceof Error && "code" in error && error.code === "content-modified"
         // A queued workspace refresh already owns this expected invalidation.
         if (contentModified && !isCurrentWorkspace()) return
@@ -191,6 +200,18 @@ export function createDocumentDiagnostics({
     })
   })
 
+  // Preparation is not an input mutation: retain epoch/yield accounting and
+  // resume only the deferred interests, using the latest open document.
+  const unsubscribePreparation = semantic.onDidPrepareProject?.(rootUri => {
+    for (const uri of preparationDeferred) {
+      const document = documents.get(uri)
+      if (!document) { preparationDeferred.delete(uri); continue }
+      if (snapshot(document).workspaceId !== rootUri) continue
+      preparationDeferred.delete(uri)
+      update(document)
+    }
+  })
+
   // The existing diagnostic owner cancels its own interest. The Worker still
   // drains the real cancellation terminal; a retry of this input is protected.
   const unsubscribeForeground = semantic.onWillRunForegroundQuery?.(diagnosis => {
@@ -216,6 +237,7 @@ export function createDocumentDiagnostics({
   })
 
   const close = (documentUri: string) => {
+    preparationDeferred.delete(documentUri)
     cancel(documentUri)
     yielded.delete(documentUri)
     deferredUris.delete(documentUri)
@@ -258,9 +280,11 @@ export function createDocumentDiagnostics({
     dispose: () => {
       disposed = true
       unsubscribeRecovery?.()
+      unsubscribePreparation?.()
       unsubscribeForeground?.()
       yielded.clear()
       deferredUris.clear()
+      preparationDeferred.clear()
       dirtyWorkspaces.clear()
       workspaceEpochs.clear()
       clearTimeout(refreshTimer)

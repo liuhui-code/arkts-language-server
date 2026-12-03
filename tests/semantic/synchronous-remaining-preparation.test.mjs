@@ -31,9 +31,9 @@ test("implementation queries hand synchronous preparation to the actual query's 
     assert.equal((await f.session.close()).exit.code, 0)
   })
 
-test("quick-fix listing and resolution share synchronous preparation without repeating graph composition",
+for (const consistency of [undefined, "strict-disk"]) test(`quick-fix listing and resolution share synchronous preparation without repeating graph composition (${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     const main = 'export const greeting = "hi"\nexport const value = greting\n'
     fs.writeFileSync(path.join(sourceRoot, "Main.ets"), main)
@@ -59,8 +59,8 @@ test("quick-fix listing and resolution share synchronous preparation without rep
     t.diagnostic(JSON.stringify(rows))
     assert.equal(rows.length, 2)
     for (const row of rows) {
-      assert.equal(row.graphTraversals, 1, "the retained pure step vector avoids expanding the final graph again")
-      assert.deepEqual(row.graphStepWalksByPhase, { final: 1 }, "the actual final proof walk must still execute")
+      assert.equal(row.graphTraversals, consistency === "strict-disk" ? 1 : 0, "the retained pure step vector avoids expanding the final graph again")
+      assert.deepEqual(row.graphStepWalksByPhase, consistency === "strict-disk" ? { final: 1 } : {}, "the actual final proof walk must still execute")
       assert.equal(Object.values(row.membershipRawPassesByPhase).reduce((a, b) => a + b, 0), 2,
         "current preparation and independent final membership observations both remain")
     }
@@ -69,7 +69,7 @@ test("quick-fix listing and resolution share synchronous preparation without rep
 
 test("forced full-scope implementation in a partial SDK session rejects a new source after the compiler lookup",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       ARKTS_TEST_MEMBER_RACE_AFTER_IMPLEMENTATION: "1",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/final-member-input-race.cjs"))}` })
     const main = "export interface Contract { run(): number }\n"

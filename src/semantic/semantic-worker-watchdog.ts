@@ -20,7 +20,9 @@ export function semanticWorkerDeadlines(env: NodeJS.ProcessEnv) {
   return {
     request: read("ARKTS_SEMANTIC_REQUEST_TIMEOUT_MS", 30_000),
     global: read("ARKTS_SEMANTIC_GLOBAL_TIMEOUT_MS", 120_000),
-    preparation: read("ARKTS_SEMANTIC_PREPARE_TIMEOUT_MS", 180_000),
+    preparation: read("ARKTS_SEMANTIC_PREPARE_TIMEOUT_MS", 1_800_000),
+    readiness: 180_000,
+    postedQueue: 180_000,
     mutation: read("ARKTS_SEMANTIC_MUTATION_TIMEOUT_MS", 10_000),
     cancellation: read("ARKTS_SEMANTIC_CANCEL_GRACE_MS", 1000),
   }
@@ -93,9 +95,13 @@ export class SemanticWorkerWatchdog {
       const command = entry.command
       const request = "method" in command ? command : undefined
       const method = request?.method ?? "mutation"
-      const limit = !request ? this.limits.mutation : method === "semanticReadiness"
-        ? this.limits.preparation : ["references", "rename", "incomingCalls"].includes(method)
+      const preparing = request?.method === "prepareDocument" || request?.method === "semanticReadiness" && request.args.prepare === true
+      const limit = !request ? this.limits.mutation : preparing
+        ? this.limits.preparation : method === "semanticReadiness" ? this.limits.readiness
+          : ["references", "rename", "incomingCalls"].includes(method)
           ? this.limits.global : this.limits.request
+      // A longer prepare execution budget must not extend posted queue waits.
+      const queueLimit = Math.max(preparing ? 0 : limit, this.limits.postedQueue)
       const cancellation = request ? readCancellationWithoutThrowing(request.cancelCell) : SemanticWorkerCancelState.active
       if (request && entry.started !== undefined && cancellation !== SemanticWorkerCancelState.active) {
         entry.cancelled ??= now
@@ -123,10 +129,14 @@ export class SemanticWorkerWatchdog {
         : Math.max(entry.cancelled, entry.activityAt ?? entry.cancelled)
       const reason = cancellation === undefined ? "invalid-cancellation-state" : !draining && cancelledSince !== undefined && now - cancelledSince >= this.limits.cancellation
         ? "cancellation-deadline" : entry.started !== undefined && now - entry.started >= limit
-          ? "execution-deadline" : entry.started === undefined && now - entry.sent >= Math.max(limit, this.limits.preparation) ? "queue-deadline" : undefined
+          ? "execution-deadline" : entry.started === undefined && now - entry.sent >= queueLimit ? "queue-deadline" : undefined
       if (!reason) continue
       this.logger?.error("semantic.worker.unresponsive", { reason, method, epoch: command.epoch,
-        elapsedMs: now - entry.sent, limitMs: reason === "cancellation-deadline" ? this.limits.cancellation : limit,
+        elapsedMs: now - entry.sent, limitMs: reason === "cancellation-deadline" ? this.limits.cancellation
+          : reason === "queue-deadline" ? queueLimit : limit,
+        queueMs: (entry.started ?? now) - entry.sent,
+        executionMs: entry.started === undefined ? 0 : now - entry.started,
+        executionLimitMs: limit, queueLimitMs: queueLimit, preparation: preparing,
         commandState: entry.cancelled !== undefined ? "cancel-pending" : entry.started !== undefined ? "executing" : "sent",
         cancellationPolicy: entry.invalidation ?? "interrupt",
         ...(cancelledSince === undefined ? {} : { cancellationReferenceMs: cancelledSince, cancellationQuietMs: now - cancelledSince }),

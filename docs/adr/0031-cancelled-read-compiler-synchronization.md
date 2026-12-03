@@ -41,6 +41,13 @@ Context7 查询先选 `/microsoft/typescript`；main 返回新 Go/snapshot API�
 
 ## 与旧决定的关系
 
+2026-12-02用户明确调整：[ADR0062](0062-cold-worker-preparation-admission-and-deadlines.md)
+将实际prepare执行默认180秒修订为1800秒；仅适用semanticReadiness.prepare=true。
+本页决定3中的180秒保留历史记录，当前默认以该修订为准。普通业务30秒、完整查询120秒、
+posted队列默认180秒、0020恢复频率窗口及次数不变；不增加进度续期或客户端等待保证。
+prepare等待者与实际项目任务的归属由0062细化：等待者取消不等于实际prepare命令收到取消；
+真正命令的取消仍执行本ADR，不把已取消响应当作健康成功。
+
 细化 ADR0023 的同步生命周期，将其父端监督与 Worker 内已经存在的取消屏蔽对齐。
 明确修订 ADR0024 的“无检查点即按短取消宽限退休”和 ADR0030 的
 “普通编辑/客户端取消必定硬中断”部分。旧反例和验收历史保留，保存通知只是该规则的特例。

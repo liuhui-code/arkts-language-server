@@ -8,7 +8,7 @@ import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
 test("initialization and first navigation normalize each catalog member once across multiple semantic groups",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     const count = 400
     for (let i = 0; i < count; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), "export {}\n")
@@ -47,7 +47,7 @@ test("initialization and first navigation normalize each catalog member once acr
 
 test("unchanged public navigation retains its semantic-role catalog and independent input proofs",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `import "./Box"\nimport "./Unused${(i + 1) % 400}"\nexport const value${i} = ${i}\n`)
@@ -73,10 +73,10 @@ test("unchanged public navigation retains its semantic-role catalog and independ
     assert.equal(observed.overlayValidationLookups, 0,
       "unchanged store-owned overlay lifecycle must not rescan every project member at the final fence")
     assert.equal(observed.cumulativeGraphRebuilds, 1, "reuse must not be replaced with a hidden graph rebuild")
-    assert.equal(observed.leafStats, 2000, "only qualified same-phase sharing and the duplicate membership entry are removed")
-    assert.equal(observed.leafStatsByPhase.final, 1200, "one required member observer and both configuration final observations remain")
-    assert.equal(observed.leafStatsByPhase.final - observed.membershipRawPassesByPhase.final * 400, 800,
-      "configuration retains its original two-sided raw final fence")
+    assert.equal(observed.leafStats, 1200, "ADR0063 retains raw preparation, final membership and one post-member source observation")
+    assert.equal(observed.leafStatsByPhase.final, 800, "the original final member and its owned metadata post-observation remain")
+    assert.equal(observed.leafStatsByPhase.final - observed.membershipRawPassesByPhase.final * 400, 400,
+      "the successful native first side is followed by an independent raw source side")
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
@@ -89,6 +89,7 @@ test("cancelling after a changed role fact cannot leave the next query on an obs
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const uri = f.uri(`${folder}/Main.ets`)
+    f.session.openDocument({ uri, version: 1, text: main })
     const first = await f.session.request("textDocument/typeDefinition", { textDocument: { uri },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(first.error, undefined, JSON.stringify(first))
@@ -97,7 +98,7 @@ test("cancelling after a changed role fact cannot leave the next query on an obs
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: f.uri(`${folder}/Unused350.ts`), type: 2 }] } })
     const text = main + "\nexport const restored = new RestoredRoleGlobal()\n"
-    f.session.openDocument({ uri, version: 1, text })
+    f.session.changeDocument({ uri, version: 2, text })
     fs.writeFileSync(path.join(f.directory, "arm-role-catalog.json"), JSON.stringify({ file }))
     const params = { textDocument: { uri }, position: positionAt(text, text.indexOf("RestoredRoleGlobal") + 1) }
     const waitFor = async name => {
@@ -212,7 +213,7 @@ test("partial initialization hands its pure group catalog to the first navigatio
 
 test("configuration preparation borrows completed typed membership observations but final leaves stay independent",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     const count = 400
     for (let i = 0; i < count; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
@@ -232,9 +233,9 @@ test("configuration preparation borrows completed typed membership observations 
     t.diagnostic(JSON.stringify(observed))
     assert.equal(observed.leafStatsByPhase.prepare, count, "the complete native producer still observes every leaf")
     assert.equal(observed.membershipRawPassesByPhase.final, 1, "the original producer is consumed by its registered final scope")
-    assert.equal(observed.leafStatsByPhase.final, count * 3, "one membership and two configuration final observations remain raw")
-    assert.equal(observed.leafStatsByPhase.query, count,
-      "configuration shares one proven same-phase observation and keeps its later independent observation")
+    assert.equal(observed.leafStatsByPhase.final, count * 2, "one final membership and the owned metadata post-observation remain raw")
+    assert.equal(observed.leafStatsByPhase.query ?? 0, 0,
+      "original typed member metadata covers the query derivation; actual raw load guards are separate")
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
@@ -242,7 +243,7 @@ test("configuration preparation borrows completed typed membership observations 
 
 for (const owned of [true, false]) test(`unchanged admitted inputs reuse completed role facts only with owned receipts (owned=${owned})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}`,
       ARKTS_TEST_UNOWNED_MEMBERSHIP: owned ? "0" : "1" })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
@@ -265,7 +266,7 @@ for (const owned of [true, false]) test(`unchanged admitted inputs reuse complet
       assert.equal(row.roleTokenLookups, owned ? 0 : 400,
         "only an owned completed role receipt may skip token polling; frozen unowned projections retain the fallback")
       assert.equal(row.sourceReads, 0)
-      assert.equal(row.leafStats, 2000, "independent membership and original configuration leaf proofs remain")
+      assert.equal(row.leafStats, 1200, "strict mode keeps independent final member and post-member source observations")
       assert.equal(row.membershipRawPassesByPhase.final, 1)
     }
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
@@ -275,7 +276,7 @@ for (const owned of [true, false]) test(`unchanged admitted inputs reuse complet
 
 test("completed role facts cannot hide an unnotified same-size same-mtime new global",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t)
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk" })
     for (let i = 96; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), "export {}\n")
     const file = path.join(sourceRoot, "Unused350.ts"), name = "SilentGlobal"
     const original = 'export const inactiveBody = 1; // deliberately long unchanged size witness\n'
@@ -307,7 +308,7 @@ test("completed role facts cannot hide an unnotified same-size same-mtime new gl
 
 test("saved disk delta updates only changed role facts while preserving public input fences",
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}` })
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
       `export const value${i} = ${i}\n`)
@@ -367,7 +368,7 @@ test("saved disk delta updates only changed role facts while preserving public i
 
 for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen update only their own role facts (owned=${owned})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}`,
       ARKTS_TEST_UNOWNED_OVERLAY_STATE: owned ? "0" : "1",
       ARKTS_TEST_DELAY_SCOPE_OBSERVATION: owned ? "0" : "1" })
@@ -416,17 +417,22 @@ for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen 
     f.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri } } })
     const closed = await query()
     assert.equal(closed.roleTokenLookups, owned ? 2 : 401, "close restores the changed fact through a guarded disk read")
+    const log = path.join(f.directory, "directory-resolution-count.jsonl"), beforeReopen = completeLogEvents(log).length
     f.session.openDocument({ uri, version: 1, text: original })
-    assert.equal((await query()).roleTokenLookups, owned ? 1 : 400, "same-number reopen is a new overlay lifecycle")
+    await query()
+    const reopening = completeLogEvents(log).slice(beforeReopen)
+    assert.equal(reopening.reduce((sum, row) => sum + row.roleTokenLookups, 0), owned ? 1 : 400,
+      "same-number reopen updates the new lifecycle once, including its real opening preparation")
     assert.equal(fs.readFileSync(path.join(sourceRoot, "Unused350.ts"), "utf8"), original)
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
 
+for (const consistency of [undefined, "strict-disk"])
 for (const stableDirectoryIds of [true, false])
-for (const sourceKind of ["disk", "open"]) test(`complete SDK groups observe an unnotified same-size same-mtime new global (${sourceKind}, stableDirs=${stableDirectoryIds})`,
+for (const sourceKind of ["disk", "open"]) test(`complete SDK groups observe a same-size same-mtime new global (${sourceKind}, stableDirs=${stableDirectoryIds}, ${consistency ?? "snapshot"})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency,
       ARKTS_TEST_WEAK_DIRECTORY_IDS: stableDirectoryIds ? "0" : "1",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/partial-initialization-observation.cjs"))}` })
     const profilePath = path.join(f.workspace, "build-profile.json5"), profile = JSON.parse(fs.readFileSync(profilePath, "utf8"))
@@ -451,6 +457,8 @@ for (const sourceKind of ["disk", "open"]) test(`complete SDK groups observe an 
     fs.writeFileSync(source, `class ${name} {}\n`.padEnd(Buffer.byteLength(original), " "))
     fs.utimesSync(source, stat.atime, stat.mtime)
     assert.equal(fs.statSync(source).size, stat.size); assert.equal(fs.statSync(source).mtimeMs, stat.mtimeMs)
+    if (consistency === undefined) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: f.uri(`${folder}/Unused350.ts`), type: 2 }] } })
     const current = await f.session.request("textDocument/typeDefinition", params)
     t.diagnostic(JSON.stringify({ current }))
     const fresh = current.error?.code === -32803 ? await f.session.request("textDocument/typeDefinition", params) : current

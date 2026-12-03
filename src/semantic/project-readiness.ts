@@ -62,7 +62,7 @@ export function prepareProjectReadiness(query: SemanticReadinessQuery, projects:
     }
     const sourceNamespace = projectSourceNamespace(documents, workspace, false)
     return { ...engines.semanticReadiness(workspace, query.prepare), sourceNamespace }
-  }), () => checkpoint(query.signal))
+  }, "strict-disk"), () => checkpoint(query.signal))
 }
 
 function checkpoint(signal?: AbortSignal): void {
