@@ -4159,3 +4159,182 @@ final-check-fast-source-fence发现typed prepareRename拒绝回退及原大项�
 INPUT-PROJECTION-001最终admission-rollback：1135输入/5产物/73资产冻结，扩大72/72通过；普通各3轮2048父/新均PASS，20004父初始化3FAIL/候选3PASS。20K列表中位2182→637ms、首详情890→459ms、重复2746→915ms，长尾仍OPEN。完整check:fast执行中，真实Photos/UI/Windows/耐久未验收；[最终记录](../reports/2026-11-30-completion-admission-and-rollback.md)。
 
 INPUT-PROJECTION-001最终收尾：final-check-fast-admission-rollback 16:50:20Z–18:10:36Z，2933/2933PASS，零skip/cancel/todo；1135输入/5产物/73资产未变。旧overlay复用、语义单元两项失败及新取消回滚公开回归全绿。最后采样8个自有PID已退出，最低磁盘2.75GiB，未触发1GiB保护。以上前文RUNNING/NOT-PASSED为各历史候选当时状态，不认证相互不同产物。20K重复详情915ms、全局引用资格长尾、真实Photos/UI/Windows/耐久仍OPEN；无提交/部署。[最终报告](../reports/2026-11-30-completion-admission-and-rollback.md)。
+
+**2026-12-02 IDX-V1-INIT-001 续记 — 首次准备失败后的业务入口（诊断确认，未修复）**：当前main47cad08；PR105/ADR0031修复1s取消误杀，30/120/180s绝对上限从PR99保留。PR122已恢复READY/SDK-partial域换代准备，但首次初始化抛错不生成restorableRoots，initialize.finally清任务后，下一definition在wait:96直接返回，冷Program占普通30s；公开隔离控制确认prepare失败→换代→define30000ms超时→再恢复。默认31s有限Program对照main/日常旧包均prepare成功、define约30.1s失败；本机旧安装不含PR122，实际本次用户平台/会话尚待对应，不能强行归因。历史公开两文件18/18通过；已有失败用例是显式prepare重试而非真实查询。B=`.bench/worker-cold-timeout-audit-20261202/`保留默认对照2/2、失败入口表征1/1、旧驱动归档失败及完整日志。建议在现有准备owner中保留失败/待准备的root世代状态，下一显式业务共享真实prepare，守住原预算/熔断和partial能力边界；尚未实施。不部署、不重启、不改阈值。另main CI46345338743有4项membership恢复断言失败，非30秒证据，未修。[核对报告](../reports/2026-12-02-worker-cold-deadline-and-recovery-audit.md)。
+
+**2026-12-02 IDX-V1-INIT-001 调研评审续记（仅设计）**：固定LLVM20.1.8、RA05f8122、VS Code1.104.0、TS4.9.5及languageclient9.0.1源码，推荐复用WorkerProjectPreparation补首次失败域的准备需求/attempt/世代归属及等待者独立取消，按已有能力准入。保留180/30与3次围栏作为当前策略，不称业界统一值；不采用旧preamble、加载期默认空成功、所有查询等全局READY或活动无限续期。计时归属不消除真实冷耗时，Zed客户端可能先超时；需独立UI验收。typed拒绝与健康预算清零关系须补回归，尚未复现独立缺陷。29份固定源与SHA见`.bench/worker-cold-industry-review-20261202/verified-source-index.json`；无产品改动/部署/重启/新测试。[方案评审](../reports/2026-12-02-worker-preparation-industry-design-review.md)。
+
+**2026-12-02 IDX-V1-INIT-001 自审收窄（仅设计）**：[13项自问自答](../reports/2026-12-02-worker-preparation-design-self-review.md)核对0020/0031 Accepted与0061第10/12点Proposed。首次失败入口已受控确认；新增防递归prepare、后台来源/半开约束、等待者独立取消及多root未开始准备RED要求。共享键为授权逻辑root URI/当前Supervisor与配置，不做路径别名归一化；不设全局READY门闩、不承诺跨root并行或冷构建提速。准备结清唤醒诊断目前缺hook，须防quiescence互等。原方案需收窄后实施，无需当下新增用户决策；typed拒绝/真实Zed截止等仍待实验。无产品修改或新增产品测试，未改ADR状态。
+
+**2026-12-02 IDX-V1-INIT-001 实施中**：[ADR0062](../adr/0062-cold-worker-preparation-admission-and-deadlines.md)与[实施记录](../reports/2026-12-02-cold-worker-preparation-implementation.md)。用户明确实际prepare默认1800秒；普通30秒、只读readiness/posted队列180秒及恢复窗口/3次上限分离。统一项目owner/独立等待者/原始执行，保留首次失败意图；诊断首失败暂缓、结清后恢复，正常换代restoration保留后台身份不抢半开。公开RED已保留；最终新增13/13零skip，默认31秒有限prepare后直接定义成功、一次恢复/2Worker无额外退役；中间24/24与31/31不代替最终。完整checkfast-r3 RUNNING，1141输入/10 CJS冻结；前两轮中断、SDK夹具校准失败及只读期限误改RED原样保存。真实Photos/Windows/Zed首请求/耐久未验收，不部署、不推送。
+
+**2026-12-02 IDX-V1-INIT-001 本地实施验证完成**：最终r8完整`pnpm check:fast`于10:58:13–12:15:18 UTC执行，**2948/2948 PASS，零fail/skip/cancel/todo**，exit0；1142输入无增删改、10个CJS哈希未变。新增15项公开子进程回归覆盖直接定义/补全/冷详情、独立与全员取消、延迟诊断、SDK-partial、同世代后续失败撤销旧凭据及各独立期限/熔断窗口；原输入、配置、换代、实际取消、mutation与关闭回归整轮通过。只改测试清单的r7失败2947/2948及各历史中断/RED均保留，前文RUNNING不是当前状态。[实施报告](../reports/2026-12-02-cold-worker-preparation-implementation.md)及`.bench/cold-preparation-implementation-20261202/final-progress-r8.json`、`final-integrity-r8.json`保留命令与身份。1800秒为用户明确决定，ADR0062仍Proposed不伪造独立评审；真实Photos/Windows/Zed首次请求预算及UI/耐久仍OPEN，冷构建CPU与OOM不由此关闭。成果仅保存在本地分支`fix/cold-worker-preparation-owner`；未提交、推送、合并、部署或重启Zed。
+
+
+**2026-12-02 NAV-REPEAT-001 方法跳转当前候选定位（仅诊断）**：承接原问题，不新建远端issue。父47cad08/本地cold-preparation-owner未提交候选，当前244个组件输入固定，原1142输入/10CJS未变。真实隔离Photos29995源、同parseWant零基48:37、Node20/真实SDK24项目20 partial；普通两轮各24精确，首次4632/5064ms，重复6样本中位2340.91/最大2662.29ms。独立诊断24精确：重复2660.47ms边界中membership845.12(31.77%)、依赖图/绑定820.86(30.85%)、其余最终79061注册对象验证832.85(31.30%)，合计93.92%；编译器入口独占0.53ms，热新增Program0、实际482文件/87项目源。lstat147744次是重复/目录身份调用，不是源码读取次数；图30414节点。首次额外graph.roots约799ms、Program sync约803ms；编辑后sync178ms，不能与包含区间相加。普通和插桩分开，三轮72/72非UI/公开LSP/耐久，不把较旧3.22秒当当前时延或归因全部探针开销。原探针方法名/独立安装命令错误均保留为工具失败，不算产品崩溃。[耗时报告](../reports/2026-12-02-method-definition-cost-breakdown.md)与`.bench/method-navigation-cost-20261202/{summary.json,ordinary01,diagnostic01,diagnostic02,ordinary02}`保留逐次结果/脚本/身份。全项目证明范围和终检成本仍OPEN，未改产品、部署或合并。
+
+**2026-12-02 NAV-REPEAT-001 方案自审（未实施产品优化）**：确认现有memo/增量已实现，不能重复作为新方案；撤回重排final作为首步，0058相近实验约2.9%热态收益、首次未改善及状态成本为既有反证。新增100文件公开LSP探针1/1：无watch编辑原无关文件为模块增强，definition原1处→拒绝-32803→显式prepare后精确2处，1Worker正常关闭；16项原最终观察回归整文件通过，未改断言。缺可靠变更完整性时仅检查旧闭包不充分；保持磁盘/最终合同，先审计原机制命中/预算/成本，再仅修已证实缺口，范围排除能力须用反例证明。当前1142输入/10CJS未变，无Photos性能重测/完整新门禁/UI声明。[自审与收窄方案](../reports/2026-12-02-method-navigation-proof-design-self-review.md)及`.bench/method-navigation-self-review-20261202/`保留探针、协议和验证记录。未新增ADR决策/独立Accepted、产品修改、部署或合并。
+
+**2026-12-03 NAV-REPEAT-001 仍OPEN，用户要求当前场景1秒以内**：ADR0063原作用域消费候选已实现，重建定向23/23、公开规模54/54、最终Photos两轮各24精确；重复6样本中位1685.32/max1780.15ms，原两轮中位2340.91ms，未达到新目标。最新轻量分段代表重复1967ms：前后成员39.4%、最终边界/绑定32.4%、查询图/边界16.8%，编译器约0.56ms；CPU采样排除Profiler.stop1792ms，不把探针成本算产品。完整检查因用户调整方向于447通过/0失败前缀主动停止，非全量PASS。用户质疑核验必要性后重审：TypeScript/RA/clangd以Host/VFS已提交输入与增量派生为主要交互模型，本项目未通知磁盘变化的逐请求强终检是额外合同，不得继续把所有扫描称为行业必要。当前仅取证/文档，产品未再修改；需明确评审Accepted0019决定7及下游合同，不能暗删守卫或把原测试改标签。[实施证据](../reports/2026-12-03-method-navigation-owned-scope-inputs.md)、[行业与合同重审](../reports/2026-12-03-query-freshness-contract-industry-reassessment.md)、`.bench/method-navigation-residual-20261203/`。无合并/部署/UI验收声明。
+
+**2026-12-03 NAV-REPEAT-001 后继：已提交输入模型实施**：用户明确批准更新ADR并修改默认模型，
+[ADR0064](../adr/0064-committed-input-query-consistency.md)保持Proposed，明确修订0019决定7默认交互范围；
+保留严格审计/初始化/显式重同步和实际字节/路径读集守卫。Store原成员/overlay/resolver输入及解析代次/命名空间
+界定不可伪造原凭据，闭合图派生状态只复用相同版本，取消/已知输入变化不全清。
+公开RED热192次无关成员读取→默认0；最终定向60/60、待闭合所有权及清单31/31、目录/内容策略对照与
+恢复时钟修正14/14通过。规模公开LSP54/54精确：100/516/2052无关源热中位15.76/16.12/18.07ms，
+真实依赖组36.04/70.95/148.59ms；实际Program57 vs153/569/2105，不能称所有路径规模无关。
+真实Photos29995源组件最终24/24，重复方法中位214.95/max218.60ms；同源严格对照约2秒。
+首次2824.38ms、编辑后首次1116.37ms、初始化106902.31ms、SDK partial及完整引用/重命名保持OPEN。
+本轮最终资源采样被sandbox拒绝，RSS/heap未测；早期各轮资源另列，不挪用。真实UI/Windows未验收。
+完整full-final1因两项旧无通知call-hierarchy合同断言失败停止，原失败保留；显式strict与默认文件事件
+对照已补齐。恢复偶发失败通过延长初始准备的受控RED确认是测试错用Worker创建时刻，而非首次故障时刻，
+只修测试锚点，产品180秒恢复窗口/3次预算未改。
+最终冻结`full-final2`完整`pnpm check:fast`进行中，不是全量PASS。
+[实施报告](../reports/2026-12-03-committed-input-query-implementation.md)及`.bench/committed-input-model-20261203/`
+保存身份、原始结果、脚本及各失败；未提交、推送、合并或部署，未重启用户Zed。
+
+**2026-12-03 NAV-REPEAT-001 source9后继（前文source8/进行中状态保留）**：
+真实最终恢复缺口由320源READY/SDK-partial公开RED确认：输入不兼容后的通用rootDirty会多建Host。
+只撤销原成员证明、保留catalog/delta后15/15通过，8250源扩大用例同样恢复；未吞旧请求拒绝。
+最终真实隔离Photos29995源24/24精确：初始化93647.91ms、首方法2543.86ms，
+原文/编辑后/撤销后重复183.30/165.28/170.71ms，中位170.71、最大183.30ms；
+编辑后/撤销后首次824.58/814.41ms。组件进程101个资源样本RSS峰值2000.43MiB，
+不是LSP/Worker/native进程树或heap，不能据此关闭内存/UI/耐久问题。
+最终公开规模54/54、6会话各1Worker零退役：100/516/2052生产源，无关依赖闭包热中位
+13.72/12.58/14.05ms，有效依赖增长组27.57/58.39/100.79ms。实际依赖成本仍增长。
+source9完整full-final3正常结束2979/3008通过、29失败，零skip/cancel，1155输入/4产品CJS未变；
+原失败保留。13个语义文件的旧无通知/扫描注入/计数断言按合同分模式迁移，隔离110/110通过后
+核对哈希才写入；新full-final4重新完整检查中，不是全量PASS。watch注册失败当前只告警，
+无自动watch失效对账/周期重扫；显式prepare/strict-disk为恢复与审计入口，ACK不是源输入提交。
+初始化/首查、SDK-partial、完整引用/重命名、真实Zed/Windows仍OPEN。未提交、合并、部署。
+
+**2026-12-03 NAV-REPEAT-001 最终本地验证**：full-final4完整`pnpm check:fast`于
+2026-12-02 20:09:54–21:33:18 UTC完成，**3024/3024 PASS，零fail/skip/cancel/todo，exit0**；
+1155输入及全部CJS前后未变，snapshot为实际未配置默认值；前文full-final1/2/3的失败/进行中状态
+是各历史轮次，不替代本轮结果，也不删除其证据。公开规模54/54、真实隔离Photos组件24/24保持
+source9产品身份，重复目标在组件样本中达成，不冒称30K公开LSP或真实UI达标。
+初始化/首次、SDK及完整全局资格、watch失效自动对账、Windows/Zed/耐久仍OPEN。
+ADR0064仍Proposed；未提交、push、合并、部署或重启用户会话。
+
+**2026-12-03 NAV-REPEAT-001 首次方法后继诊断（无产品修改）**：原2543.86ms是第3笔请求、
+首次parseWant方法查询；此前单源局部变量两次27.53/4.92ms。相同source9/CJS新普通对照
+首次2266.72ms、重复158.77ms；独立分段2721.70ms、CPU2723.67ms，各24/24精确。
+分段约63.15%在首次组范围/图证明/工作区准备、29.05%在新Program及checker、0.67%实际定义查找；
+其余核验/边界单列，不叠加包含区间。图30414节点/29995项目角色，实际Program482文件/87项目，
+首次新LS/Program一次，重复不新建。SDK-partial初始化只有SDK owner和纯scope元数据，未预热该项目组。
+CPU剔除计时外inspector dispatch1664.95ms，不能算产品耗时；GC/路径/IO的采样也不与wall表相加。
+首次仍OPEN，下一步审视首次派生状态与活跃组准备，未实施优化、未放宽资格/期限或部署。
+[报告](../reports/2026-12-03-first-method-navigation-cost.md)及`.bench/first-method-cost-20261203/`保留三轮输入、位置、结果、计数、采样与工具dry-run失败。
+
+**2026-12-03 NAV-REPEAT-001 首次定义行业调研（仅方案，未改产品）**：
+[固定源码与适配方案](../reports/2026-12-03-first-definition-industry-review.md)核对TS5.9.3/c63de15、
+clangd20.1.8/87f0227、RA05f8122与gopls0.20.0/2e31135；Context7四次HTTP失败明确保留，
+改读官方文档/固定仓库源码。clangd临时磁盘preamble不等于跨会话.idx；RA预热DefMap/importMap/symbols
+不等于所有方法体已infer；gopls官方Definition benchmark先FirstDefinition再ResetTimer，不能称首次。
+官方TS包gitHead/SHA512已核对，独立临时夹具/普通无详细日志18会话36精确定义，另45辅助会话/90查询保留：
+30K生成源码（非Photos、全部进入项目）立即open+定义中位6740ms，open后首定义1834ms，诊断后首定义7.57ms，
+最后一类open→首答案总中位8647ms；不把热态与真实Photos实际87项目Program混比，不把辅助watch/日志成本隐藏。
+推荐先复用初始化已有组范围/影响摘要与原证明owner，再按近期需求准备组Program，最后审计Host冷输入；
+103秒初始化、立即点击<1秒和资源代价需同条件一起验收，不能只挪成本。完整UI仍未执行。
+E=`.bench/first-definition-industry-20261203/`保存固定源码、普通/辅助原始消息、夹具核验与候选后验；
+1155候选输入/10个CJS未变；没有新产品回归、ADR状态变更、合并或部署。
+
+**2026-12-03 NAV-REPEAT-001 首次组P1/P2实施（本地候选）**：
+[ADR0065](../adr/0065-first-group-derivation-and-demand-preparation.md) Proposed并按用户授权实施，
+0019决定4/SDK-partial、0029、0062、0064交叉引用保持历史边界。
+P1公开RED：96无关成员在roots内重复规范化384次；复用初始化组元数据/图规范化键后0次，
+严格模式物理检查仍存在，原始路径/别名顺序与定位不变。P1相关56/56；P2协议/生命周期相关66/66及后续29/29通过。
+P2以真实didOpen拥有每root最近组需求，通过原WorkerProjectPreparation共享任务；内部prepareDocument
+受原监督器1800秒实际准备执行预算，普通30秒/只读和队列180秒/恢复窗口及3次预算未扩大。
+单等待者取消不撤销项目任务，版本/配置/世代/关闭撤销旧任务；失败可显式重试，不把SDK-partial组完成变成根READY。
+真实LSP首轮发现“编辑后局部查询也强制再prepare”的回归，保留失败数据和公开RED，随后收窄为
+成功owner普通编辑走原增量查询，旧成功只作常驻提示，不作新输入/结果证明。
+同Photos/SDK普通组件：首次方法2266.72→1819.62ms、重复约160ms（各单轮，不宣称统计中位）。
+修正候选真实公开LSP24/24精确，1Worker零恢复：初始化95880ms，打开至首个局部答案2027ms，
+首次/重复方法192/360ms，编辑首局部18ms、首方法1393ms、撤销首方法826ms；组初次准备1983ms。
+不能把191ms称打开至答案，不能把普通组件与带后台诊断LSP相减归因。独立插桩1861ms中
+图/绑定454ms、其余工作区/上下文418ms、Program570ms（包含LS源63ms）、checker87ms，互斥区间相加。
+P3不盲目上Host/持久AST：剩余先定位原初始化producer与首次图证明承接，当前未实现；冷首答案<1秒仍OPEN。
+E=`.bench/first-navigation-preparation-20261203/`保留RED、回归、24次原始协议、源码/产物身份、资源与分段。
+最终冻结1162输入的完整`pnpm check:fast`正在`full-final/`运行，不能用上一轮3024全绿替代。
+专用空白Zed profile实际启动，但控制`dev.zed.Zed`仍cgWindowNotFound；只有协议验证，未安装候选做真实点击，
+未验证UI<1秒、Windows或耐久；仅清退出自建空探针，未碰日常窗口。SDK/全局资格、初始化长耗时、编辑长尾保留。
+[实施报告](../reports/2026-12-03-first-navigation-preparation-implementation.md)。未提交、push、合并、日常部署。
+
+**2026-12-03 NAV-REPEAT-001 P2最终owner闭环与重新检查**：
+首个完整检查`full-final`发现资源隔离回归后于04:29UTC主动中止（exit-15，1162输入/CJS零漂移），未宣称全量通过。
+根因是组路由提示先读模型再启用witness，及能力检查过晚；公开独立5/6 RED后修为6例资源/alias矩阵保持原断言，
+相关21/21 GREEN。另补配置watch身份RED（准备计数1而非2）与迟到父端continuation/Worker换代RED，
+分别补按root配置身份及在途generation；不是只在成功时验证世代。原预算/恢复政策不变。
+SDK-partial还发现测量函数正常返回不等于取得Program，公开RED确认无Program却发组完成；现要求实际Program/checker
+且保留最终围栏，同版本可重试，根保持SDK-partial。相关89/89、76/76通过（重叠不相加），过滤目标RED/GREEN的skip独立标注。
+最终`photos-public-p2-final2`真实LSP24/24精确，完整30060文件事后与冻结清单一致、目标/SDK package不变，
+初始化70654ms、组准备2074ms、打开首答2113ms，首/重复方法187/340ms，编辑局部13ms/方法1471ms，撤销方法767ms；
+一Worker零恢复。不同候选单轮不能聚成多轮中位；初始化差值不是已证明优化收益。
+最终server SHA256 a44242ec218f7875a720dfabf34ea74fc8c909ae797557248a2002667ff54f1a，
+Worker 666f7f935352564dba677d495c0ef578da64562d114d3bdea97fb20bfcfbabc2。
+新冻结完整`pnpm check:fast`于04:50:49UTC在E/full-final2开始，仍进行中，来源哈希与前轮分开。
+冷打开<1秒、编辑方法尾部、初始化长耗时、SDK/完整全局资格、真实UI/Windows/耐久仍OPEN；不做无证据P3/持久AST。
+未提交、push、合并、日常部署；真实UI阻塞未掩盖。
+
+**2026-12-03 NAV-REPEAT-001 稳定组准入/禁止根回退与最终候选**：
+第二次完整检查`full-final2`于05:12:01UTC主动中止：原observer断言发现投机预热缺完整membership，
+共享根丢失常驻全局引用资格，重复引用额外创建验证Worker；Program仍含两个项目文件，不能称sourceFiles缩窄。
+保持原精确结果/缓存/无验证Worker断言，独立RED→GREEN重复917→47ms、合格缓存15ms（CLI观测口径）。
+父端只路由已知完整稳定组，Worker独立确认实际source-owner，实际selector必须给出operation-scope组；
+不适用false/失败可重试，禁止prepare回退根。补父端错误路由和selector失组公开反例；最终相关69/69无skip通过。
+最新Photos `photos-public-p2-final4`：24/24精确，30060清单无差异，一Worker零恢复；初始化73908ms、
+组1988ms、打开首答2036ms、首/重复方法192/364ms、编辑首方法1262ms、撤销801ms。各候选不能混成多轮中位。
+server SHA256 `8ee6c41cbbde88eccfb890bf3160a6639faa082d0a68c709e20924ff24675dbb`，
+Worker `9b2cb112a9666e88643023d481011b51d0616c9d0a022ccfa084f400687aba6b`。
+最新1163冻结输入于05:45:41UTC开始`full-final3`完整检查，尚未完成；最终须与Photos五产物一致。
+冷打开/编辑方法1秒、SDK/全局资格、初始化、真实UI/Windows/耐久保持OPEN；不冒称已完成，未提交/部署/合并。
+
+**本轮最终检查补充**：full-final3无已确认测试失败，但为满足已改动超限测试的职责提取规则于05:50:52UTC中止。
+闭合RPC方法词表先运行原characterization，再提取独立unit测试；46/46回归通过，入口409→410、unit163→164，
+只是移动原用例，未删除或放宽断言。产品源码及5个运行产物未变，final4-photos-reuse-proof.json明确核对。
+最终1164输入`full-final4`完整检查于05:51:44UTC开始，仍在运行；不使用中止记录冒充全绿。
+
+**后续完整检查与扩大回归**：full-final4在旧冷准备夹具等待group complete失败后于06:18:36UTC中止；
+真实路由是inapplicable，修正前置条件且断言零投机构建，保留原根失败/同Worker重试及次数。
+扩大204项首次199通过/5失败；独立轨迹证明分别为公开/Worker ID混用、冷核验移到实际组准备、
+取消注入被提前准备消费及观测旁路取消、关闭重开角色更新在prepareDocument而非后续查询。
+保留冷态384终扫描/192源叶/96 Native叶与热态192/96/96；重开完整工作仍owned1/unowned400角色更新，
+未改小原总成本断言，显式客户端取消的获胜状态及后续精确恢复仍独立验证。
+最终`p2-navigation-wide-green.log`204/204通过、零fail/skip/cancel。
+1164输入`full-final5`重新完整检查；Photos之后仅8个测试/manifest/夹具变化，5产物全一致，
+见final5-photos-reuse-proof.json。检查尚未完成，真实UI/1秒目标等开放项不变；无提交/部署/合并。
+
+**SDK证据发布竞态与最终检查后继**：full-final5在late-construction-failure夹具读到部分JSON后终止，
+06:32:58–07:01:20UTC，exit-15；原产品5产物未变。终止后3个夹具/测试变化被after快照记录，不宣称零输入漂移。
+受控公开RED令实际证据写入暂停，明确证明exists已真但JSON未完；改为同目录临时文件写完后原子发布。
+完整SDK来源/新鲜度文件25/25通过、零skip；原失败/拒绝旧SDK/配置恢复断言不变，没有吞解析异常。
+最终1165输入full-final6于07:02:38UTC开始，仍在运行；Photos之后只有11个测试/manifest/证据夹具变化，
+final6-photos-reuse-proof.json核验全部产品源码/5产物保持Photos身份。
+ADR0019决定4的修订明确限SDK-partial统一预热承诺；完整SDK原groups.prepareInitial未删除。
+0065仍Proposed、按授权实施，真实UI与冷打开/编辑1秒目标未验收；无提交/推送/合并/部署。
+
+**候选A完整门禁及收尾边界修复**：full-final6于08:23:02UTC以3051/3051、0fail0skip0cancel完成，
+1165输入和所有CJS无漂移，五产物与Photos-final4一致；归档candidate-a-final-result.json。
+随后新公开反例确认：最近打开的模块内非源根文件返回false，其模块级负回执会使有效兄弟文件漏prepare。
+实际生产路由受控RED复现（未伪造module hint），定义结果仍精确，未据此宣称真实30秒超时。
+候选B只缓存实际成功回执，类型限制prepared:true；18/18打开组GREEN，原独立取消/配置/世代/源资格断言保留。
+不能把A的全量绿冒称B已验证；B扩大回归、同Photos/SDK新普通协议轮与新完整门禁正在推进。
+ADR0065修订负回执归属，其他期限/内存/最终围栏不变，未提交/合并/推送/部署。
+
+**候选B重新冻结**：230/230扩大回归通过、0fail0skip0cancel；新Photos-public-p2-final5为24/24精确定义、
+30060清单无变化，一Worker零恢复；init86480ms仍SDK-partial，组2465ms、打开首答2530ms、
+首次/重复方法183/331ms、打开至方法累计2723ms、编辑方法1538ms、撤销772ms。
+没有舍弃比A慢的结果，不将不同候选/会话混算中位数；初始化/冷组波动未归因，1秒完整目标仍OPEN。
+server `c42e776bad5e90af153e84c597fb62e15d39758314d6c1113cff5fd6ca5fbe34`；其他四产物同A。
+full-final7于08:42:02UTC开始，1165输入冻结，正在完整检查；final-pipeline-b记录身份，不冒称通过。
+
+**最终候选B门禁完成**：full-final7于10:00:46UTC exit0，3052/3052通过，0fail0skip0cancel；
+1165输入及全部CJS零漂移。final-pipeline-b串行核验Photos到快检源码一致、5运行产物全一致，
+final-result.json为B独立后验；candidate-a-final-result.json保留A，所有早期失败/中止证据未覆盖。
+P1/P2实现片完成，18打开组/230扩大回归及24精确Photos结果均保留，不将重叠计数相加。
+NAV-REPEAT-001整体性能仍OPEN：B打开至首次方法2723ms、编辑1538ms，初始化SDK-partial86480ms；
+183/331ms只是组准备后的首次/重复方法单请求。真实UI控制cgWindowNotFound，未部署候选做点击验收；
+Windows/耐久、SDK完整性与完整全局引用/重命名等原限制未关闭。P3未盲目实施，下一步需验证首次图证明承接。
+ADR0065保持Proposed，无伪造审阅/Accepted，无提交、push、合并、日常部署或重启用户会话。

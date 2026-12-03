@@ -1,5 +1,27 @@
 # Architecture and ownership
 
+The user-authorized [committed-input decision](adr/0064-committed-input-query-consistency.md)
+changes default synchronous interactive queries to read the Store's committed input version.
+Membership, overlay and resolver versions invalidate derived scope state; publication still checks
+the original input/owner/cancellation generation. Full physical validation is retained for explicit
+preparation and `ARKTS_QUERY_INPUT_CONSISTENCY=strict-disk`. Actual source loads and result-source
+boundaries remain guarded. Snapshot mode does not promise immediate discovery of unreported disk
+changes: delivered events update inputs, uncertain roots resynchronize, and explicit preparation
+performs a strict reconciliation. Watch-registration failure is logged but does not yet trigger
+automatic reconciliation. Local automated validation passed; real Zed/Windows and endurance
+acceptance remain open. See ADR0064 for the precise amendment of ADR0019 and the retained strict contracts.
+
+[ADR0065](adr/0065-first-group-derivation-and-demand-preparation.md) adds first-group derived metadata
+reuse and demand-owned opened-group preparation. SDK-partial project preparation is distinct from an
+actual group Program/checker and from global READY. The existing project owner supervises the private
+`prepareDocument` operation under the preparation budget; foreground waiters share it independently.
+Both parent routing and Worker execution must admit an actual stable group. An inapplicable
+warm-up cannot fall back to preparing a shared root or invalidate its complete reference proof.
+Body edits retain the normal incremental query path and final proofs. Root configuration delivery and
+Worker generation revoke the corresponding task; even pending continuations carry their original
+generation. Parent routing hints enter the original configuration witness before reading a model and
+never grant physical freshness. Immediate open-to-answer still includes cold work; UI acceptance is open.
+
 The 2026-10-29 [opt-in RSS budget decision](adr/0029-opt-in-rss-memory-budget.md)
 removes the default fixed RSS budget and its automatic pressure actions in the current candidate.
 An explicit positive `ARKTS_MEMORY_BUDGET_MB` retains pressure protection and the first-initialization exemption.
