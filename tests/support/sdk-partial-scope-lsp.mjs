@@ -2,10 +2,10 @@ import fs from "node:fs"
 import path from "node:path"
 import { createReadinessFixture } from "./semantic-readiness-lsp.mjs"
 
-export function createSdkPartialScopeFixture(t, profile, env = {}) {
+export function createSdkPartialScopeFixture(t, profile, env = {}, runtime = {}) {
   const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
     ARKTS_INTERACTIVE_PROJECT_ROOT_PROFILE: profile, ...env },
-    { serverPath: process.env.ARKTS_TEST_SERVER_PATH })
+    { serverPath: process.env.ARKTS_TEST_SERVER_PATH, ...runtime })
   for (const name of Object.keys(f.sources)) fs.unlinkSync(path.join(f.workspace, name))
   const folder = "app/src/main/ets", sourceRoot = path.join(f.workspace, folder)
   fs.mkdirSync(sourceRoot, { recursive: true })

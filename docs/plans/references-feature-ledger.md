@@ -4338,3 +4338,65 @@ NAV-REPEAT-001整体性能仍OPEN：B打开至首次方法2723ms、编辑1538ms�
 183/331ms只是组准备后的首次/重复方法单请求。真实UI控制cgWindowNotFound，未部署候选做点击验收；
 Windows/耐久、SDK完整性与完整全局引用/重命名等原限制未关闭。P3未盲目实施，下一步需验证首次图证明承接。
 ADR0065保持Proposed，无伪造审阅/Accepted，无提交、push、合并、日常部署或重启用户会话。
+
+**2026-12-03 NAV-REPEAT-001合入后诊断（main3996a13，不改产品）**：原183ms是先查两次local、
+已完成组准备后的member RPC，不代表didOpen至答案。新独立会话立即member2462ms、打开至答案2464ms，
+唯一组任务2254ms/91.53%，24/24定义精确、一Worker零恢复，30060清单无变化。
+重复318ms的父端admission等待181ms与后台diagnose在途重叠；编辑立即member705ms，
+不与原顺序1538ms混算或宣称修复。独立探针完成prepareDocument子段2234ms：context1448ms、
+其中currentNodes753ms/全局选集159ms；实际Program/checker611ms，Program482文件/项目87。
+两等待者共享一个任务，未见重复组准备；首次owner/版本miss的具体guard仍待补证。
+磁盘两次触及原1GiB保护：原顺序新轮初始化停止，探针在组完成后首业务答复前SIGTERM，
+失败原样保留；自然预热、多轮及完整probe RPC/编辑分段未完成，真实UI未执行，不改保护或清缓存。
+已合入事实不改变本项性能仍OPEN；本轮仅报告和诊断脚本，无提交/合并/部署。
+证据`.bench/open-method-cost-20261203/`；[完整计时、包含关系与后续优先级](../reports/2026-12-03-open-immediate-method-definition-cost.md)。
+
+**2026-12-03 HL-COLD-001（OPEN，初始化高亮/恢复准入）**：main3996a13只读核对及六项公开stdio特征验证，
+预期故障断言全部成立，非修复GREEN。HL等根prepare，但未加入0065的六方法组准备清单，
+冷组窗口实际Program落普通30000ms；直接definition对照进入1800s实际prepare。
+同版本相同位置5次高亮派发5次、0合并，wire两处range逐份精确；有限同步客户端取消不退休。
+四次受控不返回checker消耗3次恢复并熔断，父LSP仍活；高亮被method!=diagnose误当有显式恢复权，
+新输入+频率窗口允许后能自己半开。真实现场30秒链路尚缺；日常安装server/Worker哈希不同main，
+不能把历史10月日志当本次复现或断言整个Node退出。建议机会型高亮：无副作用能力peek、未准备null、
+existing-only执行、相同读集合并和独立取消，自动兴趣不得抢恢复；真实卡死保留watchdog和预算。
+Zed1.30.2固定610ea4b8核验注册buffer即发高亮、75ms防抖/取消；官方固定RA/TLS/clangd对照及适用边界已记录。
+本轮不改产品/期限/断言，不部署/重启/合并，不重开30K；下一轮需正式决定与RED/GREEN实现。
+[定位、上游源码、时序与方案](../reports/2026-12-03-initialization-document-highlight-audit.md)；
+证据`.bench/highlight-preparation-audit-20261203/`，原安装、缓存、CI失败和其他工作均保留。
+
+**2026-12-04 HL-COLD-001 / 首次导航（IMPLEMENTING，路线1/2）**：用户授权实现，
+[ADR0066](../adr/0066-opportunistic-highlights-and-initial-influence.md)仍Proposed。
+冷高亮无副作用peek后null，热态沿原证明执行并合并同位置在途任务；自动兴趣无半开权。
+公开RED确认原冷返回/派发与5次重复执行，GREEN包括单等待者取消、根准备中响应、熔断后高亮不半开而定义可恢复。
+初始化在原owner内生成稳定组纯影响选集，首查复用；不预建全部Program或授予READY。
+已完成34项针对回归及独立5项恢复验证；完整检查、最终30K时延与真实UI分别记录，不能据局部通过关闭总体目标。
+[实施记录](../reports/2026-12-04-initialization-admission-and-first-navigation.md)；证据`.bench/initialization-navigation-20261203/`。
+
+路线1/2后续：物理root公开RED定位初始化闭合图向committed输入交接缺口，最终domain/完整字节/原catalog约束下复用；strict与真实内容变化保留原核验。不可变Host成员Set与带描述符守卫的弱SDK快照复用，不授予READY。SDK生命周期/未通知变化等40/40，D功能48/48；两者均不是全量门禁。
+扩大兼容验证发现普通目录SDK-partial无组的热高亮永久null，保留RED后在原准备owner补充成功显式查询的共享根驻留提示；最终25/25公开回归通过，UTF-16/kind/独立消费者精确oracle保留。最终server860e5d14…、Worker649a12a3…；无配置/世代/根结构的跨代继承。
+D独立30K探针8/8精确：首方法1993ms、重复404ms，图当前性从A探针1027ms降至0.039ms；实际Program/checker978ms、context634ms仍在首查。C普通首方法1918ms，D普通2637ms但编辑阶段触原磁盘保护，不能混候选取中位数或宣称<1秒。
+首轮完整check:fast因磁盘357/756MiB保护终止，203条已通过、exit143，非全绿；最终full-final2独立检查进行中，1426输入冻结与原1GiB保护。原磁盘失败不排除、不改阈值；最终版本30K多轮/真实UI/Windows/耐久及完整引用/重命名仍未验收。HL-COLD-001机制本地已修，现场同因未证；NAV-REPEAT-001性能目标仍OPEN。
+
+**2026-12-04 路线1/2最终候选F续记（覆盖前文进行中状态，非全绿）**：
+server80fc1530…、Worker649a12a3…，所有产物及编译器哈希复核一致。
+新增同root scheduled/automatic尚未建task的公开准入RED及修复；最终12/12回归零skip/cancel，精确热高亮range保留。
+实际初始化中10次高亮12.30–16.61ms全null、零Worker派发，随后8/8定义精确；三轮正式普通30K协议各24/24，合计72/72，
+每轮1Worker、零恢复、30060输入后验未变；不是UI或两小时耐久。
+初始化中位87029/max88405ms；打开即方法中位1700/max2207ms，重复403/max431ms；编辑首查1268/max1319ms、重复175/max223ms；
+撤销首查847/max1039ms。无证据声称首查<1秒；D探针剩余Program/checker978ms和context634ms不冒充F普通分段。
+full-final5完整3064/3065、唯一旧注册数量失败已同步并独立通过；最终full-final6于20:09:04UTC触原1GiB磁盘保护中断，
+905条spec通过且中断前无测试失败，1428输入未变/无新增；不能称最终全量通过。原失败/保护证据全部保留。
+历史scale-acceptance-33/scale-index约4.8GiB仅只读预览，未删除；等待独立清理授权，当前30K及日常缓存保留。
+HL-COLD-001局部机制已验证；用户现场同因、NAV首查1秒、最终门禁、Windows/UI/耐久和全局引用/重命名仍OPEN。
+无部署、无现有Zed重启、无提交/push/合并。详见本轮实施报告与E/full-final6-execution.json。
+
+**2026-12-04 合入授权续记**：用户授权清理指定历史测试索引并合回main，Linux CLI按授权豁免，不改断言/工作流。
+仅scale-acceptance-33/scale-index已删除，1096文件清单/64元数据与原日志/夹具保留，释放约4.76GiB；当前30K/日常缓存未动。
+远端main仍3996a13无集成冲突；Mac最终完整full-final7于00:22:06UTC重跑，1428输入冻结，保留原磁盘保护。
+在真实终态前不宣称全绿，合入不等于UI/Windows/正式耐久或首查1秒验收完成。
+
+**2026-12-04 路线1/2最终Mac门禁完成（合入候选）**：full-final7于00:22:06–01:51:17UTC正常结束exit0，
+3066/3066通过、0fail/skip/cancel/todo，1428输入无变化/无新增，终态后全输入及8项产物/编译器哈希再次匹配。
+本轮Mac最终门禁已闭合，前述中断/失败原样保留；Linux CLI仅按用户授权豁免，不冒充通过，不改工作流。
+按正常PR合回main；无关CONTEXT/index-first自审与原始.bench不纳入；不部署/重启用户Zed。
+HL-COLD-001机制已验证；真实现场同因、NAV首查1秒、~87s初始化、UI/Windows/正式耐久及全局引用/重命名仍未闭合。

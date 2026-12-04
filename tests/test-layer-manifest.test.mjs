@@ -17,7 +17,9 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 test("classifies every executable test entry exactly once in an explicit layer", () => {
   const audit = validateTestLayerManifest({ root: projectRoot, manifest: TEST_LAYER_MANIFEST })
 
-  assert.equal(audit.entryCount, 410)
+  assert.equal(audit.entryCount, 412)
+  for (const name of ["auxiliary-preparation-admission", "first-navigation-derivation"])
+    assert.equal(audit.assignments[`tests/semantic/${name}.test.mjs`], "protocol")
   assert.equal(audit.assignments["tests/loaded-fact-entry-snapshots.test.mjs"], "unit-contract")
   for (const name of ["foreground-diagnostic-yield", "navigation-loaded-fact-snapshots",
     "navigation-final-configuration-handoff", "synchronous-remaining-preparation", "completion-input-admission",
@@ -394,7 +396,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   )
   assert.deepEqual(audit.layerCounts, {
     "unit-contract": 164,
-    protocol: 15,
+    protocol: 17,
     "bundle-e2e": 223,
     "artifact-e2e": 4,
     "sealed-artifact-e2e": 1,

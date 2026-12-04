@@ -175,6 +175,7 @@ links the current per-feature status; focused and full verification remain disti
 - [0063：原完整作用域消费闭合语法元数据证明](0063-owned-scope-metadata-validation.md) — Proposed，用户授权实现；原最终核验与磁盘权威不变，真实收益及完整候选验证中。
 
 - [0065：首次组派生复用与按需求准备](0065-first-group-derivation-and-demand-preparation.md) — Proposed，用户授权P1/P2；保留SDK-partial能力、原取消/恢复与预算，首次成本/UI验收分列。
+- [0066：辅助高亮准入与首次导航的初始化派生复用](0066-opportunistic-highlights-and-initial-influence.md) — Proposed，用户授权路线1/2；冷高亮null且无恢复权，在途合并；初始化生成纯影响选集，正确性与实际收益分列。
 - [0064：默认交互的已提交输入一致性](0064-committed-input-query-consistency.md) — Proposed，用户明确授权实施；
   修订0019默认逐请求全盘物理复验，保留严格模式、初始化/重同步及路径安全，回归和规模验收进行中。
 

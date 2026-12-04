@@ -31,6 +31,11 @@ const REQUEST_CLASS = {
 
 const PRIORITY = { completion: 3, foreground: 2, interactive: 1, diagnostic: 0, global: -1 } as const
 
+/** Automatic visual interests may read established semantics, never demand recovery/preparation. */
+export function isOpportunisticSemanticWorkerMethod(method: SemanticWorkerMethod): boolean {
+  return method === "documentHighlights" || method === "inlayHints"
+}
+
 /** Lower-priority automatic reads do not consume a diagnosis's one yield. */
 export function isForegroundSemanticWorkerMethod(method: SemanticWorkerMethod): boolean {
   return PRIORITY[REQUEST_CLASS[method]] >= PRIORITY.foreground

@@ -1,3 +1,4 @@
+import { registerDocumentHighlights } from "./register-document-highlights.js"
 import {
   CodeActionKind,
   DocumentHighlightKind,
@@ -134,14 +135,16 @@ export function registerSemanticCapabilities({
       method: "textDocument/inlayHint",
       documentUri: params.textDocument.uri,
       token,
-      fallback: [] as SemanticInlayHint[],
+      fallback: null as SemanticInlayHint[] | null,
+      identityKey: JSON.stringify(params.range),
+      coalesceKey: JSON.stringify(params.range),
       execute: (document, signal) => semantic.inlayHints({
         document,
         range: params.range,
         signal,
       }),
     })
-    return boundedInlayHints(result)
+    return result === null ? null : boundedInlayHints(result)
   })
 
   connection.languages.callHierarchy.onPrepare(async (params, token) => {
@@ -225,24 +228,7 @@ export function registerSemanticCapabilities({
     return boundedIncomingCalls(outcome.calls, rootUri)
   })
 
-  connection.onDocumentHighlight(async (params, token) => {
-    assertValidDocumentHighlightParams(params)
-    const result = await requests.run({
-      method: "textDocument/documentHighlight",
-      documentUri: params.textDocument.uri,
-      token,
-      fallback: [] as SemanticDocumentHighlight[],
-      execute: (document, signal) => semantic.documentHighlights({
-        document,
-        position: params.position,
-        signal,
-      }),
-    })
-    return result.map((highlight) => ({
-      range: highlight.range,
-      kind: toLspDocumentHighlightKind(highlight.kind),
-    }))
-  })
+  registerDocumentHighlights(connection, semantic, requests, assertValidDocumentHighlightParams, toLspDocumentHighlightKind)
 
   connection.onFoldingRanges(async (params, token) => {
     assertValidFoldingRangeParams(params)

@@ -155,6 +155,8 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/semantic/document-highlight-core.test.mjs",
     ], true),
     layer("protocol", true, [
+      "tests/semantic/auxiliary-preparation-admission.test.mjs",
+      "tests/semantic/first-navigation-derivation.test.mjs",
       "tests/lsp-diagnostic-invalidation-errors.test.mjs",
       "tests/lsp-completion-text.test.mjs",
       "tests/lsp-completion-reliability.test.mjs",
