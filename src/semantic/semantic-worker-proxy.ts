@@ -123,7 +123,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
         return this.#host.supervisor(rootUri) },
       admitRecovery: explicit => this.#recovery.admit(explicit),
       assertAvailable: explicit => this.#recovery.assertHealthy(explicit), hasRoot: rootUri => this.#host.rootUris.includes(rootUri),
-      queriedRoots: this.#queriedRoots, logger, document: uri => this.#documents.get(uri),
+      queriedRoots: this.#queriedRoots, logger, document: uri => this.#documents.get(uri), currentGeneration: root => this.#recycle.active ? undefined : this.#host.currentSupervisor(root),
       group: document => workerPreparationGroup(this.#packageResolver, document),
       request: (rootUri, input, signal, explicit) => this.#recycle.request(rootUri, input, signal, () => this.#assertAvailable(explicit ?? (input.method !== "diagnose" && (input.method !== "semanticReadiness" || input.args.prepare || input.args.captureSourceInputs !== undefined)))),
     })
@@ -332,13 +332,13 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
   }
 
   documentHighlights(query: Contract.SemanticQuery) {
-    return this.#documentRequest<Contract.SemanticDocumentHighlight[]>("documentHighlights", query, {
+    return this.#documentRequest<Contract.SemanticDocumentHighlight[] | null>("documentHighlights", query, {
       position: query.position,
     })
   }
 
   inlayHints(query: Contract.SemanticInlayHintQuery) {
-    return this.#documentRequest<Contract.SemanticInlayHint[]>("inlayHints", query, {
+    return this.#documentRequest<Contract.SemanticInlayHint[] | null>("inlayHints", query, {
       range: query.range,
     })
   }

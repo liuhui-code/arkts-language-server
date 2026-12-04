@@ -57,6 +57,10 @@ test("highlights declaration writes and reads from the current changed overlay",
   const initialized = await server.response(1)
   assert.equal(initialized.error, undefined, JSON.stringify(initialized.error))
   server.send({ jsonrpc: "2.0", method: "initialized", params: {} })
+  // Cold automatic interest is covered separately. This transcript protects the
+  // exact hot answer, including UTF-16 and write/read kinds, after preparation.
+  const prepared = await server.notification("arkts/semanticPreparation", message => message.params.phase === "complete", 10_000)
+  t.diagnostic(JSON.stringify(prepared.params.report))
   server.send({
     jsonrpc: "2.0",
     method: "textDocument/didOpen",
@@ -69,6 +73,13 @@ test("highlights declaration writes and reads from the current changed overlay",
       },
     },
   })
+  server.send({
+    jsonrpc: "2.0", id: 3, method: "textDocument/definition",
+    params: { textDocument: { uri: documentUri }, position: ranges[2].start },
+  })
+  const definition = await server.response(3)
+  assert.equal(definition.error, undefined, JSON.stringify(definition))
+  assert.deepEqual(definition.result, [{ uri: documentUri, range: ranges[0] }])
   server.send({
     jsonrpc: "2.0",
     id: 2,

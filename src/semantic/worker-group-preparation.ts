@@ -29,6 +29,17 @@ export class WorkerGroupPreparation {
   constructor(private readonly port: GroupPort) {}
   get active(): boolean { return this.tasks.size > 0 || this.automatic.size > 0 }
 
+  /** Residency only. Input freshness and compiler synchronization still belong to the query. */
+  prepared(uri: string, version: number, generation: object): boolean {
+    const document = this.port.document(uri)
+    if (!document || document.version !== version) return false
+    const group = this.port.group(document)
+    if (!group) return false
+    const key = document.workspaceId + "\n" + group
+    return !this.scheduled.has(document.workspaceId) && !this.automatic.has(document.workspaceId)
+      && !this.tasks.has(key) && this.completed.get(key)?.generation.deref() === generation
+  }
+
   changed(root: string, forgetOwner = false): void {
     if (forgetOwner) for (const key of this.completed.keys()) if (key.startsWith(root + "\n")) this.completed.delete(key)
     this.revisions.set(root, {})

@@ -269,6 +269,16 @@ test("returns exact unopened implementations of an ArkTS interface and abstract 
   }])
 })
 
+async function warmInlayDocument(server, uri) {
+  server.send({ jsonrpc: "2.0", id: 6, method: "textDocument/definition",
+    params: { textDocument: { uri }, position: { line: 5, character: 42 } } })
+  const answer = await server.response(6)
+  assert.equal(answer.error, undefined, JSON.stringify(answer))
+  assert.deepEqual(answer.result, [{ uri, range: {
+    start: { line: 0, character: 9 }, end: { line: 0, character: 15 },
+  } }])
+}
+
 test("returns complete parameter-name inlay hints for an ArkTS call", async (t) => {
   const server = openBasicServer()
   t.after(() => server.close())
@@ -295,6 +305,7 @@ test("returns complete parameter-name inlay hints for an ArkTS call", async (t) 
       textDocument: { uri: documentUri, languageId: "arkts", version: 1, text },
     },
   })
+  await warmInlayDocument(server, documentUri)
   server.send({
     jsonrpc: "2.0",
     id: 7,
@@ -355,6 +366,7 @@ test("returns an inferred type inlay hint within the requested UTF-16 range", as
       textDocument: { uri: documentUri, languageId: "arkts", version: 1, text },
     },
   })
+  await warmInlayDocument(server, documentUri)
   server.send({
     jsonrpc: "2.0",
     id: 8,
@@ -422,6 +434,7 @@ test("returns inlay hints from the latest changed ArkTS overlay", async (t) => {
       textDocument: { uri: documentUri, languageId: "arkts", version: 1, text },
     },
   })
+  await warmInlayDocument(server, documentUri)
   server.send({
     jsonrpc: "2.0",
     method: "textDocument/didChange",

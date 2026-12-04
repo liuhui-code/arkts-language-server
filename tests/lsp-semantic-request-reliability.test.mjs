@@ -1,3 +1,4 @@
+import { semanticReliabilityRequests as semanticRequests } from "./support/semantic-reliability-requests.mjs"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { pathToFileURL } from "node:url"
@@ -6,37 +7,6 @@ import { buildScriptedSemanticServer } from "./support/build-test-server.mjs"
 import { LspProcess, projectRoot } from "./support/lsp-process.mjs"
 
 const scriptedServerPath = buildScriptedSemanticServer()
-
-const semanticRequests = [
-  ["textDocument/definition", { position: { line: 0, character: 0 } }, []],
-  ["textDocument/typeDefinition", { position: { line: 0, character: 0 } }, []],
-  ["textDocument/implementation", { position: { line: 0, character: 0 } }, []],
-  [
-    "textDocument/references",
-    { position: { line: 0, character: 0 }, context: { includeDeclaration: false } },
-    { staleError: -32801 },
-  ],
-  ["textDocument/hover", { position: { line: 0, character: 0 } }, null],
-  ["textDocument/signatureHelp", { position: { line: 0, character: 0 } }, null],
-  ["textDocument/documentHighlight", { position: { line: 0, character: 0 } }, []],
-  [
-    "textDocument/inlayHint",
-    {
-      range: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 1 },
-      },
-    },
-    [],
-  ],
-  ["textDocument/foldingRange", {}, []],
-  [
-    "textDocument/formatting",
-    { options: { tabSize: 2, insertSpaces: true, trimTrailingWhitespace: true } },
-    [],
-  ],
-  ["textDocument/documentSymbol", {}, []],
-]
 
 test("maps cancellation for every advertised semantic request to RequestCancelled", async (t) => {
   const server = await openScriptedServer(t, "SemanticCancel.ets", "// SEMANTIC_WAITS_FOR_ABORT")

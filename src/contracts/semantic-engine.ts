@@ -428,10 +428,10 @@ export interface SemanticEnginePort {
   rename(query: SemanticRenameQuery): Promise<VersionedSemanticResult<SemanticRenameOutcome>>
   documentHighlights(
     query: SemanticQuery,
-  ): Promise<VersionedSemanticResult<SemanticDocumentHighlight[]>>
+  ): Promise<VersionedSemanticResult<SemanticDocumentHighlight[] | null>>
   inlayHints(
     query: SemanticInlayHintQuery,
-  ): Promise<VersionedSemanticResult<SemanticInlayHint[]>>
+  ): Promise<VersionedSemanticResult<SemanticInlayHint[] | null>>
   prepareCallHierarchy(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticCallHierarchyPrepareOutcome>>

@@ -19,6 +19,7 @@ import { createScopeRoleDelta } from "./scope-role-delta.js"
 import { OPERATION_SCOPE, type OperationScopeProof, type ScopedWorkspace } from "./operation-scope-execution.js"
 import { completionMatchQuality } from "./typescript-completion-ranking.js"
 import { operationScopeProfileKey } from "./operation-scope-profile-key.js"
+import { committedInputsForRoot } from "../../project/committed-query-inputs.js"
 
 type CatalogAccess = ProjectFileAccessPort & Required<Pick<ProjectFileAccessPort,
   "readSnapshot" | "refreshProjectMembership" | "membershipFor" | "overlayFor">>
@@ -81,6 +82,9 @@ export class ProjectOperationScopes {
       && this.profile.configuration!.current(checkpoint)
       && (!this.profile.dependencies?.baselineInputs || this.profile.dependencies.baselineInputs.current(checkpoint))
   }
+
+  /** Pure influence metadata, not a Program, fresh-input certificate or READY. */
+  prepareInfluence(allowed: readonly string[]): void { this.dependencies?.prepareInfluence(allowed) }
 
   project(workspace: SemanticWorkspaceView, allowed: readonly string[], roots: readonly string[], groupId: string): SemanticWorkspaceView {
     const membership = this.ensure(workspace)
@@ -148,15 +152,20 @@ export class ProjectOperationScopes {
       }
     }
     const previousRoles = this.roles
+    let sameBytes = true
     if (!reuseFacts) {
       // Revoke before writes: a cancelled partial pass must never revive the old
       // completed receipt, even if its input values later look equal again.
       this.factsState = undefined
-      this.updateFacts(workspace, membership, changedFacts)
+      sameBytes = this.updateFacts(workspace, membership, changedFacts)
     }
     const lookup = scopeLookupInputs(this.access, workspace.overlayPaths, this.facts)
     const delta = changedFacts && createScopeRoleDelta(previousRoles, this.roles, changedFacts)
-    this.dependencies?.update(workspace, this.roles, lookup.overlay, lookup.origin, delta)
+    // Exact bytes plus unchanged original catalog/configuration/aliases preserve
+    // derived topology across an authority handoff; equal syntax roles alone do not.
+    const equivalent = stableFacts && state.catalog === catalog && sameAliases
+      && (reuseFacts || changedFacts !== undefined && sameBytes) ? committedInputsForRoot(this.root) : undefined
+    this.dependencies?.update(workspace, this.roles, lookup.overlay, lookup.origin, delta, equivalent)
     if (!this.sameMembership(workspace, membership)) throw new SemanticInputUnavailableError()
     this.overlayState = overlayState?.current() ? overlayState : undefined
     // Capture exactly the producer that covered the pass. A replacement with
@@ -208,13 +217,13 @@ export class ProjectOperationScopes {
   }
 
   private updateFacts(workspace: SemanticWorkspaceView, membership: ProjectMembershipSnapshot,
-    changedPaths?: readonly string[]): void {
-    let changed = false
+    changedPaths?: readonly string[]): boolean {
+    let changed = false, sameBytes = true
     const overlays = new Map(workspace.documents.filter(document => document.overlay)
       .map(document => [resolvedPathIdentity(document.path), document]))
     const present = changedPaths ? undefined : new Set(membership.paths)
     for (const file of present ? this.facts.keys() : []) if (!present!.has(file)) {
-      this.rolesDirty = true; this.rolePool.release(this.facts.get(file)!.roleKey); this.facts.delete(file); this.fullScopes.clear(); changed = true
+      this.rolesDirty = true; this.rolePool.release(this.facts.get(file)!.roleKey); this.facts.delete(file); this.fullScopes.clear(); changed = true; sameBytes = false
     }
     for (const file of changedPaths ?? membership.paths) {
       const token = this.access.tokenFor(workspace.canonicalRootId, membership.revision, file)
@@ -229,6 +238,7 @@ export class ProjectOperationScopes {
       const text = overlay?.content ?? snapshot?.content
       if (text === undefined) throw new SemanticInputUnavailableError()
       const acquired = this.rolePool.acquire(file, text), parsedRole = acquired.role
+      if (previous?.roleKey !== acquired.key) sameBytes = false
       // Content revision still advances below. Only immutable dependency topology
       // survives a body-only edit; compiler input/overlay freshness does not.
       const sameRole = previous && previous.role.dependencies === parsedRole.dependencies
@@ -249,6 +259,7 @@ export class ProjectOperationScopes {
       this.roles = new Map([...this.facts].map(([file, fact]) => [file, fact.role]))
       this.rolesDirty = false
     }
+    return sameBytes
   }
 
   private sameMembership(workspace: SemanticWorkspaceView, expected: ProjectMembershipSnapshot): boolean {

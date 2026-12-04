@@ -5,7 +5,7 @@ import path from "node:path"
 import { createHash } from "node:crypto"
 import { LoadedConfigurationWitness } from "../../project/loaded-configuration-witness.js"
 import { isScopeRoleDelta, type ScopeRoleDelta } from "./scope-role-delta.js"
-import { memoizeRequestInputComposition, withPreparationInputValidation } from "../../project/request-input-validation.js"
+import { memoizeRequestInputComposition, withPreparationInputValidation, withRequestInputValidation } from "../../project/request-input-validation.js"
 import { resolvedPathIdentity } from "../../project/path-identity.js"
 import type { SemanticWorkspaceView } from "../workspace/document-store.js"
 import { projectSourceRole, projectSourceRoleFromFile, type ProjectSourceRole } from "./project-source-role.js"
@@ -57,6 +57,7 @@ export class ScopeDependencyGraph {
   private proofSteps?: readonly Pick<ScopeBinding, "current">[]
   private readonly selections = new WeakMap<readonly string[], InfluenceSelection>()
   private readonly sdkRoots: readonly string[]
+  private initializedDomain?: object
   private committed?: { readonly inputs: CommittedQueryInputs; readonly input: number; readonly binding: number;
     readonly lookup: number; readonly revision: number }
   private scopeDomain?: { readonly input: number; readonly binding: number;
@@ -67,13 +68,21 @@ export class ScopeDependencyGraph {
   }
 
   update(workspace: SemanticWorkspaceView, roles: ReadonlyMap<string, ProjectSourceRole>,
-    overlay: (file: string) => boolean, origin?: (file: string) => SourceReadOrigin | undefined, delta?: ScopeRoleDelta): void {
+    overlay: (file: string) => boolean, origin?: (file: string) => SourceReadOrigin | undefined, delta?: ScopeRoleDelta,
+    equivalent?: CommittedQueryInputs): void {
     withPreparationInputValidation(() => {
       try {
         if (roles === this.roles && this.committedCurrent()) return
         this.bindings.observeOverlayInputs(workspace.overlayPaths, overlay)
         this.bindings.observeSourceOrigins(origin)
         const aliases = JSON.stringify([...(workspace.overlayPaths ?? [])].filter(([file, alias]) => file !== alias))
+        if (equivalent && equivalent === committedInputsForRoot(this.env.rootPath) && equivalent.current()
+          && roles === this.roles && !this.rebuilding && !this.topologyDirty && aliases === this.aliases
+          && this.initializedDomain !== undefined && this.initializedDomain === this.validationDomain()) {
+          this.committed = { inputs: equivalent, input: this.inputRevision, binding: this.bindings.revision,
+            lookup: this.bindings.inputRevision, revision: this.revision }
+          return
+        }
         const knownDelta = isScopeRoleDelta(delta, this.roles, roles) ? delta : undefined
         if (!this.rebuilding && !this.topologyDirty && aliases === this.aliases && (roles === this.roles || knownDelta)) {
           const stale = new Set<string>()
@@ -133,6 +142,18 @@ export class ScopeDependencyGraph {
         this.rebuilding = false
       } finally { this.bindings.finish() }
     }, () => { throw new SemanticInputUnavailableError() })
+  }
+
+  /** Complete the original proof union before lending initialized derived data.
+   * The token covers graph facts only, never Program readiness or current disk. */
+  prepareInfluence(allowed: readonly string[]): void {
+    const domain = this.validationDomain()
+    if (domain && this.initializedDomain === domain) { this.roots(allowed); return }
+    withRequestInputValidation(() => {
+      this.roots(allowed)
+      if (!this.currentNodes()) throw new SemanticInputUnavailableError()
+    }, () => { throw new SemanticInputUnavailableError() })
+    if (domain && domain === this.validationDomain()) this.initializedDomain = domain
   }
 
   roots(allowed: readonly string[]): readonly string[] {

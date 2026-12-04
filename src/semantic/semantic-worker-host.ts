@@ -79,6 +79,7 @@ export class SemanticWorkerHost {
   constructor(options: SemanticWorkerHostOptions) { this.#options = options; this.#logs = new WorkerLogDelivery(options.logger) }
 
   get rootUris(): readonly string[] { return [...this.#roots] }
+  currentSupervisor(rootUri: string): RootSemanticWorkerSupervisor | undefined { return this.#supervisors.get(rootUri) }
 
   onWillRunForegroundQuery(listener: (diagnosis: ForegroundDiagnosticDemand) => void): () => void {
     this.#foreground.add(listener)

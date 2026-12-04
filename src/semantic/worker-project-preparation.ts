@@ -5,6 +5,7 @@ import type { RootSemanticWorkerMutationInput, RootSemanticWorkerRequestInput } 
 import type { SemanticWorkerDiskSource } from "./semantic-worker-disk-source.js"
 import type { SemanticWorkerJsonValue, SemanticWorkerMethod, SemanticWorkerRequestArgsByMethod } from "./worker-protocol.js"
 import type { StructuredLogger } from "../observability/logger.js"
+import { isOpportunisticSemanticWorkerMethod } from "./semantic-request-lanes.js"
 
 interface PreparationPort {
   readonly document?: (uri: string) => DocumentSnapshot | undefined
@@ -13,6 +14,7 @@ interface PreparationPort {
   assertAvailable(explicit?: boolean): void
   admitRecovery?(explicit: boolean): Promise<void>
   generation?(rootUri: string, signal?: AbortSignal): Promise<object>
+  currentGeneration?(rootUri: string): object | undefined
   hasRoot(rootUri: string): boolean
   readonly queriedRoots: Set<string>
   request(rootUri: string, input: RootSemanticWorkerRequestInput, signal?: AbortSignal, explicitRecovery?: boolean): Promise<SemanticWorkerJsonValue>
@@ -21,7 +23,7 @@ interface PreparationPort {
 /** Project-owned attempts; callers own only their independently cancellable wait. */
 export class WorkerProjectPreparation {
   private readonly initializations = new Map<string, Promise<SemanticReadinessReport>>()
-  private readonly prepared = new Map<string, { readonly generation: WeakRef<object>; readonly configuration: number; readonly rootConfiguration: object | undefined }>()
+  private readonly prepared = new Map<string, { readonly generation: WeakRef<object>; readonly configuration: number; readonly rootConfiguration: object | undefined; readonly complete: boolean; readonly rootWarmed?: boolean }>()
   private readonly preparationRoots = new Set<string>()
   private readonly completedRoots = new Set<string>()
   private readonly listeners = new Set<(rootUri: string) => void>()
@@ -53,6 +55,10 @@ export class WorkerProjectPreparation {
       if (!mutation.rootDirty && !mutation.configurationChanged && !mutation.resourceDirty && !mutation.resourceChanged
         && !mutation.changes.length && mutation.managedSourceNamespaces === undefined) return
       if (mutation.configurationChanged) this.rootConfigurations.set(root, {})
+      if (mutation.rootDirty) {
+        const receipt = this.prepared.get(root)
+        if (receipt) this.prepared.set(root, { ...receipt, complete: false, rootWarmed: false })
+      }
       this.groups.changed(root, mutation.rootDirty || mutation.configurationChanged === true)
     } else this.groups.changed(root)
   }
@@ -137,7 +143,7 @@ export class WorkerProjectPreparation {
         const current = await this.port.generation?.(rootUri, signal)
         checkpoint(signal)
         if (configuration === this.configuration && rootConfiguration === this.rootConfigurations.get(rootUri) && generation === current) {
-          if (current) this.prepared.set(rootUri, { generation: new WeakRef(current), configuration, rootConfiguration })
+          if (current) this.prepared.set(rootUri, { generation: new WeakRef(current), configuration, rootConfiguration, complete: report.semanticState === "ready" })
           this.completedRoots.add(rootUri)
           if (report.semanticState === "ready" || report.availableCapabilities?.includes("definition")) this.localCapabilities.add(rootUri)
           else this.localCapabilities.delete(rootUri)
@@ -153,6 +159,19 @@ export class WorkerProjectPreparation {
     expectedDocumentVersion: number | null, args: SemanticWorkerRequestArgsByMethod[Method],
     signal?: AbortSignal, diskSource?: SemanticWorkerDiskSource): Promise<SemanticWorkerJsonValue> {
     checkpoint(signal)
+    if (isOpportunisticSemanticWorkerMethod(method)) {
+      // Opportunistic interest never joins cold preparation, creates a generation,
+      // or obtains permission to probe an open recovery circuit.
+      const generation = this.port.currentGeneration?.(rootUri), receipt = this.prepared.get(rootUri)
+      if (!generation || this.initializations.has(rootUri) || receipt?.generation.deref() !== generation
+        || receipt.configuration !== this.configuration || receipt.rootConfiguration !== this.rootConfigurations.get(rootUri)
+        || (!receipt.complete && !this.warmRootDocument(rootUri, uri, expectedDocumentVersion, receipt.rootWarmed)
+          && (expectedDocumentVersion === null || !this.groups.prepared(uri, expectedDocumentVersion, generation)))) {
+        this.port.logger?.info("semantic.auxiliary.deferred", { rootUri, uri, method, reason: "preparation-unavailable" })
+        return null
+      }
+      return this.send(method, rootUri, uri, expectedDocumentVersion, args, signal, diskSource, false)
+    }
     if (method !== "semanticReadiness") {
       const foreground = method !== "diagnose"
       await waitForTask(this.port.admitRecovery?.(foreground), signal)
@@ -162,7 +181,23 @@ export class WorkerProjectPreparation {
         await this.groups.join(uri, expectedDocumentVersion, true, signal)
       }
     }
-    return this.send(method, rootUri, uri, expectedDocumentVersion, args, signal, diskSource)
+    const original = this.prepared.get(rootUri), generation = this.port.currentGeneration?.(rootUri)
+    const value = await this.send(method, rootUri, uri, expectedDocumentVersion, args, signal, diskSource)
+    if (["define", "typeDefinitions", "complete", "resolveCompletion", "hover", "signatureHelp"].includes(method)
+      && original && original === this.prepared.get(rootUri) && generation === original.generation.deref()
+      && generation === this.port.currentGeneration?.(rootUri)
+      && this.warmRootDocument(rootUri, uri, expectedDocumentVersion, true)) {
+      this.prepared.set(rootUri, { ...original, rootWarmed: true })
+    }
+    return value
+  }
+
+  /** Flat/unknown-SDK projects use the existing shared root, not a pretend group.
+   * A successful explicit read lends residency only; all input proofs still run. */
+  private warmRootDocument(root: string, uri: string, version: number | null, warm?: boolean): boolean {
+    if (!warm || version === null) return false
+    const document = this.port.document?.(uri)
+    return document?.workspaceId === root && document.version === version && this.port.group?.(document) === undefined
   }
 
   private async send<Method extends SemanticWorkerMethod>(method: Method, rootUri: string, uri: string,

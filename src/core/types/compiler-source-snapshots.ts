@@ -2,6 +2,10 @@ import path from "node:path"
 import ts from "typescript"
 import { diskIdentity } from "../../project/source-file-identity.js"
 import { requestFileIdentity, validateRequestInput } from "../../project/request-input-validation.js"
+import { readDiskSource, MAX_DISK_SNAPSHOT_BYTES } from "../workspace/workspace-disk-source.js"
+import { safeRead } from "./typescript-safe-source-read.js"
+import { isCommittedQuery } from "../../project/committed-query-inputs.js"
+import { initialPreparationActive } from "../../semantic/coordinator/initial-preparation.js"
 
 type SourceReader = (filePath: string) => string | null
 interface FileIdentity { readonly physicalPath: string; readonly stamp: string }
@@ -18,6 +22,7 @@ export class CompilerSourceReadFacts {
   readonly text = new WeakMap<ts.SourceFile, SourceTextEvidence>()
   private readonly paths = new Map<string, WeakRef<ts.IScriptSnapshot>>()
   private readonly snapshots = new WeakMap<ts.IScriptSnapshot, ValidatedCompilerSource>()
+  private readonly compilerSources = new WeakSet<ts.IScriptSnapshot>()
   private readonly finalizer = new FinalizationRegistry<{ path: string; ref: WeakRef<ts.IScriptSnapshot> }>(
     ({ path: filePath, ref }) => { if (this.paths.get(filePath) === ref) this.paths.delete(filePath) })
 
@@ -26,9 +31,16 @@ export class CompilerSourceReadFacts {
     this.text.set(source, { text: source.text, stamp: identity.stamp })
     const snapshot = (source as ts.SourceFile & { scriptSnapshot?: ts.IScriptSnapshot }).scriptSnapshot
     if (!snapshot || snapshot.getText(0, snapshot.getLength()) !== source.text) return
-    const filePath = path.resolve(source.fileName)
+    this.rememberSnapshot(path.resolve(source.fileName), source.text, snapshot, identity)
+    this.compilerSources.add(snapshot)
+  }
+
+  /** A descriptor-guarded byte fact needs no Program/READY certificate. It is
+   * weakly retained by the offered snapshot and grants no semantic coverage. */
+  rememberSnapshot(filePath: string, text: string, snapshot: ts.IScriptSnapshot, identity: FileIdentity): void {
+    if (snapshot.getText(0, snapshot.getLength()) !== text) return
     const previous = this.paths.get(filePath)
-    this.snapshots.set(snapshot, { path: filePath, text: source.text, snapshot, identity })
+    this.snapshots.set(snapshot, { path: filePath, text, snapshot, identity })
     if (previous?.deref() === snapshot) return
     if (previous) this.finalizer.unregister(previous)
     const ref = new WeakRef(snapshot)
@@ -44,6 +56,9 @@ export class CompilerSourceReadFacts {
       this.paths.delete(filePath)
       return undefined
     }
+    // New offered-only facts may accelerate committed interactive reads. Keep
+    // the pre-existing compiler-proven route and fresh strict/verifier reads.
+    if (!isCommittedQuery() && !this.compilerSources.has(snapshot!)) return undefined
     const current = () => {
       checkpoint()
       return requestFileIdentity(filePath, () => diskIdentity(filePath))?.stamp === input.identity.stamp
@@ -62,8 +77,24 @@ export function compilerSourceReadFacts(read: SourceReader): CompilerSourceReadF
 /** Reuse the compiler's actual snapshot; never cache a second SDK text or Program. */
 export function compilerScriptSnapshot(filePath: string, readSourceFile: SourceReader,
   checkpoint: () => void): ts.IScriptSnapshot | undefined {
-  const known = compilerSourceReadFacts(readSourceFile).current(filePath, checkpoint)
+  const facts = compilerSourceReadFacts(readSourceFile), known = facts.current(filePath, checkpoint)
   if (known) return known.snapshot
+  if (readSourceFile === safeRead && path.isAbsolute(filePath) && (isCommittedQuery() || initialPreparationActive())) {
+    // Preserve raw before/descriptor/after identity checks on every actual load.
+    // Initial SDK-partial preparation can lend these bytes without becoming READY.
+    const before = diskIdentity(filePath)
+    if (!before) return undefined
+    const stamp = JSON.parse(before.stamp) as [string, number, number, number, number, number]
+    const loaded = readDiskSource(filePath, MAX_DISK_SNAPSHOT_BYTES, { checkpoint },
+      before.physicalPath, stamp.slice(1, 6).join(":"))
+    if (loaded.status !== "loaded") return undefined
+    const snapshot = ts.ScriptSnapshot.fromString(loaded.content)
+    if (loaded.identity && Number.isSafeInteger(stamp[1]) && stamp[1] >= 0
+      && Number.isSafeInteger(stamp[2]) && stamp[2] > 0) {
+      facts.rememberSnapshot(filePath, loaded.content, snapshot, loaded.identity)
+    }
+    return snapshot
+  }
   const content = readSourceFile(filePath)
   return content === null ? undefined : ts.ScriptSnapshot.fromString(content)
 }

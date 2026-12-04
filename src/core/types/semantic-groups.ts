@@ -70,7 +70,11 @@ export class SemanticGroups {
     if (scopes) {
       // Pure membership classification is useful even with partial SDK coverage.
       // This creates no project Program and grants no additional capabilities.
-      this.all(workspace)
+      const groups = this.all(workspace)
+      if (initialPreparationActive()) for (const group of groups) {
+        initialPreparationCheckpoint()
+        scopes.prepareInfluence(group.workspace.semanticRootPaths!)
+      }
       this.operationScopes.set(key, { scopes, rootPath: workspace.rootPath, requireGroupOwner }); this.pendingScopes.delete(key)
     }
   }

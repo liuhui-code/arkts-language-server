@@ -35,7 +35,7 @@ export async function initializeReadinessFixture(fixture, expectedIndexedFiles =
 
 /** Same production fixture, before its public initialize transcript. */
 export function createReadinessFixture(t, env = {}, runtime = {}) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-semantic-ready-"))
+  const directory = fs.mkdtempSync(path.join(runtime.temporaryDirectory ?? os.tmpdir(), "arkts-semantic-ready-"))
   const workspace = path.join(directory, "workspace")
   const sdk = path.join(directory, "sdk")
   const sources = {

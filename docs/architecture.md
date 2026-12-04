@@ -22,6 +22,14 @@ Worker generation revoke the corresponding task; even pending continuations carr
 generation. Parent routing hints enter the original configuration witness before reading a model and
 never grant physical freshness. Immediate open-to-answer still includes cold work; UI acceptance is open.
 
+[ADR0066](adr/0066-opportunistic-highlights-and-initial-influence.md) records the current proposed
+implementation of opportunistic highlights/inlay hints: they use existing preparation only and
+cannot initiate cold preparation or half-open recovery. Identical in-flight requests share the
+existing coalescer with independent cancellation. Initialization derives stable influence metadata;
+an actually validated unchanged graph can lend its derived state to the Store's committed input.
+Immutable membership and guarded SDK snapshots share data, not semantic authority or READY.
+Strict-disk/verifier contracts remain; performance and real UI acceptance are recorded separately.
+
 The 2026-10-29 [opt-in RSS budget decision](adr/0029-opt-in-rss-memory-budget.md)
 removes the default fixed RSS budget and its automatic pressure actions in the current candidate.
 An explicit positive `ARKTS_MEMORY_BUDGET_MB` retains pressure protection and the first-initialization exemption.

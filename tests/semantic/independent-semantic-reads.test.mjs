@@ -85,6 +85,11 @@ for (const [method, points, check] of [
   test(`${method} preserves both current consumers at different positions`,
     { timeout: 45_000 }, async t => {
       const c = await fixture(t)
+      if (method === "textDocument/documentHighlight") {
+        // Automatic cold interest is allowed to defer. Preserve this test's
+        // independent hot-consumer oracles after actual public semantic work.
+        locations(await c.request("textDocument/definition", c.params(points[0])), c.uri, 4)
+      }
       for (const [index, point] of points.entries()) {
         const serial = await c.request(method, c.params(point))
         assert.equal(serial.error, undefined, JSON.stringify(serial)); check(serial, index)

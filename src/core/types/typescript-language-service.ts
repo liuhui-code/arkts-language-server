@@ -55,7 +55,8 @@ import { OfficialReadinessState, withLoadedReadinessMembership, queryOfficialRea
 import type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 export type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 import { TypeScriptContentVersions } from "./typescript-content-versions.js"
-import { applyTypeScriptContentChanges, membershipUpdate, removeTypeScriptProjectInputs, TypeScriptCompilerInputs } from "./typescript-compiler-inputs.js"
+import { applyTypeScriptContentChanges, removeTypeScriptProjectInputs, TypeScriptCompilerInputs } from "./typescript-compiler-inputs.js"
+import { admitCompilerMembership } from "./typescript-membership-admission.js"
 import { createCompilerInputWitness, canRecoverCompilerSourceNamespace, observeAdmittedSourceRead, observePreparedSourceRead } from "./typescript-source-witness-updates.js"
 import { TypeScriptScriptAdmission } from "./typescript-script-admission.js"
 import { createScriptRecord, type ScriptRecord } from "./typescript-script-record.js"
@@ -139,7 +140,7 @@ interface SafeCodeFix extends SemanticCodeFixCandidate {
 
 export class TypeScriptLanguageServiceEngine {
   private readonly scripts = new Map<string, ScriptRecord>()
-  private readonly projectMembershipPaths = new Set<string>()
+  private projectMembershipPaths: ReadonlySet<string> = new Set()
   private readonly hostRoots: TypeScriptHostRoots
   private readonly projectContentVersions = new TypeScriptContentVersions()
   private readonly compilerInputs = new TypeScriptCompilerInputs()
@@ -1611,7 +1612,7 @@ export class TypeScriptLanguageServiceEngine {
     disposeOfficialSemanticService(this.service, this.sdkSelection)
     this.overlayPaths = undefined
     this.scripts.clear()
-    this.projectMembershipPaths.clear()
+    this.projectMembershipPaths = new Set()
     this.hostRoots.clear()
     this.projectContentVersions.clear()
     this.compilerInputs.clear()
@@ -1766,55 +1767,33 @@ export class TypeScriptLanguageServiceEngine {
   }
 
   private removeProjectFiles(removedPaths: string[] | undefined): void {
-    if (!removeTypeScriptProjectInputs(removedPaths, this.projectMembershipPaths, this.projectContentVersions, filePath => {
+    if (!removedPaths?.length) return
+    const members = new Set(this.projectMembershipPaths)
+    if (!removeTypeScriptProjectInputs(removedPaths, members, this.projectContentVersions, filePath => {
       this.scriptAdmission.forget(filePath)
       this.removeScript(filePath)
       this.removeLazySnapshot(filePath)
     })) return
+    this.projectMembershipPaths = members
     this.rebuildMembershipFileNames()
     this.generation += 1
   }
 
   private updateProjectMembership(workspace: SemanticWorkspaceView): void {
-    const membership = workspace.projectMembership
-    if (!membership) return
-    const update = membershipUpdate(workspace, { status: this.projectMembershipStatus,
+    const changed = admitCompilerMembership(workspace, { status: this.projectMembershipStatus,
       revision: this.projectMembershipRevision, paths: this.projectMembershipPaths,
-      receivedContentRevision: this.projectContentVersions.receivedRevision, sourceUnavailable: this.projectMembershipSourceUnavailable })
-    if (update === "none") return
-    if (update === "catalog") { this.projectMembershipRevision = membership.revision; return }
-
-    this.scriptAdmission.clear()
-    this.projectMembershipStatus = membership.status
-    this.projectMembershipReason = membership.reason
-    this.projectMembershipRevision = membership.revision
-    this.projectMembershipSourceUnavailable = false
-    if (membership.status === "partial") {
-      for (const filePath of this.projectMembershipPaths) this.removeScript(filePath)
-      this.projectMembershipPaths.clear()
-      this.projectContentVersions.clear()
-      this.clearLazySnapshots()
-      this.rebuildMembershipFileNames()
-      this.generation += 1
-      return
-    }
-
-    const nextPaths = new Set(membership.paths.map((filePath) => path.resolve(filePath)))
-    for (const filePath of this.scripts.keys()) {
-      if (isWithinRoot(this.rootPath, filePath) && !nextPaths.has(filePath)) {
-        this.removeScript(filePath)
-      }
-    }
-    for (const filePath of this.projectMembershipPaths) {
-      if (nextPaths.has(filePath)) continue
-      this.removeLazySnapshot(filePath)
-      this.projectContentVersions.delete(filePath)
-    }
-    for (const filePath of this.lazySnapshots.keys()) {
-      if (!nextPaths.has(filePath)) this.removeLazySnapshot(filePath)
-    }
-    this.projectMembershipPaths.clear()
-    for (const filePath of nextPaths) this.projectMembershipPaths.add(filePath)
+      receivedContentRevision: this.projectContentVersions.receivedRevision, sourceUnavailable: this.projectMembershipSourceUnavailable }, {
+      catalog: revision => { this.projectMembershipRevision = revision },
+      begin: membership => { this.scriptAdmission.clear(); this.projectMembershipStatus = membership.status
+        this.projectMembershipReason = membership.reason; this.projectMembershipRevision = membership.revision
+        this.projectMembershipSourceUnavailable = false },
+      replace: paths => { this.projectMembershipPaths = paths },
+      reset: () => { this.projectContentVersions.clear(); this.clearLazySnapshots() },
+      scripts: () => this.scripts.keys(), snapshots: () => this.lazySnapshots.keys(),
+      owns: file => isWithinRoot(this.rootPath, file), removeScript: file => this.removeScript(file),
+      removeSnapshot: file => this.removeLazySnapshot(file), removeContent: file => this.projectContentVersions.delete(file),
+    })
+    if (!changed) return
     this.rebuildMembershipFileNames()
     this.generation += 1
   }
