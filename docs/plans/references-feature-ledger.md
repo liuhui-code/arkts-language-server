@@ -4490,3 +4490,6 @@ Context7三次新resolve传输失败，采用当前官方文档及固定源码�
 
 
 **PR125 latest gate repair (OPEN,2026-12-05)**: full15 resourceguard972169216bytes;1963completedPASSrecords/1initializationassertion (not suite total). Preserve all selected group Hosts; defer only empty SDK-export Program warmup instead of skipping owners. Public RED→eight full files37/37 incloriginal6Hosts/bound4,SDK globals/completion/ArkUI; zero skip/cancel. Fresh full/currentPhotos not yet accepted; no further cleanup, merge or deployment. [Evidence](../reports/2026-12-05-query-scope-integration.md).
+
+
+**PR125 catalog authority continuation (OPEN,2026-12-05T12:53Z)**: full16 on40075a4 records2362PASS/2Macassertionfailures before original1GiBguard (not suite total). Missingoriginalcatalogproof ownership across root readiness/cold handoff returnshoverany instead of old-request-32803 for source/path mutation. Isolated6/8RED,genericalone6/8,combinedbinding8/8; minimalbinding-onlyablationNOTRUN(diskpreflight298696704B), no rootfix adopted. Latest product has37/37 SDK/Host focused checks andWindowsinstallationPASS; neither closes these failures nor Photos/UI/30Kglobalquery gaps. PR125draftunmerged, Mac not waived, further cleanup unauthorized. [Evidence and next action](../reports/2026-12-05-query-scope-integration.md).
