@@ -4487,3 +4487,6 @@ Context7三次新resolve传输失败，采用当前官方文档及固定源码�
 
 
 **2026-12-05 PR125 integration gate correction (OPEN)**: final27/index and final32/index removed under exact user authorization, other data/Photos36 preserved. Mac full14 found actual scope/readiness/freshness regressions; no non-Linux waiver. Open-file groups must not be displaced by an available broader root, and source-reset recertification intent must survive typed cold handoff without retaining old Program/proof. Original failed evidence, candidate-probe bounds and current/final checks remain. Expanded full-file, full Mac and matching Photos are pending; Linux-only CI waiver does not certify Mac, real UI or full30K references/rename. [Integration evidence](../reports/2026-12-05-query-scope-integration.md).
+
+
+**PR125 latest gate repair (OPEN,2026-12-05)**: full15 resourceguard972169216bytes;1963completedPASSrecords/1initializationassertion (not suite total). Preserve all selected group Hosts; defer only empty SDK-export Program warmup instead of skipping owners. Public RED→eight full files37/37 incloriginal6Hosts/bound4,SDK globals/completion/ArkUI; zero skip/cancel. Fresh full/currentPhotos not yet accepted; no further cleanup, merge or deployment. [Evidence](../reports/2026-12-05-query-scope-integration.md).

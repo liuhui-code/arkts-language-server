@@ -154,7 +154,6 @@ export class SemanticGroups {
       const prepared = owner?.requireGroupOwner ? owner.scopes.project(group.workspace,
         group.workspace.semanticRootPaths!, group.workspace.documents.filter(document => document.overlay)
           .map(document => document.path), group.id) : group.workspace
-      if (prepared.semanticRootPaths?.length === 0) continue
       prepare({ ...group, workspace: prepared })
     }
   }

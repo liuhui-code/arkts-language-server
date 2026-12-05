@@ -59,3 +59,6 @@ Photos发现本轮新增global误纳模块根构建脚本并扩大Program入口�
 
 
 2026-12-05 pre-merge continuation: user-authorized final27/index and final32/index cleanup alone recovered3.41GiB;60891 parent evidence files unchanged, Photos36 preserved. Full14 exposed11 localMac assertion failures and was stopped with1927 completed PASS records, not a complete suite result. Broad-original selection is narrowed to disk-only navigation; strict open-group preparation and pending recertification intent across cold handoff restore local scope and freshness. Existing assertions stay unchanged; expanded full-file regressions and a fresh full gate remain required. PR125 stays draft. See dec05 integration report for failed attempts and final status.
+
+
+2026-12-05 11:49Z: full15 ended on original1GiB disk protection at972169216bytes,1963PASSrecords/1actualinitializationfailure,1448inputsunchanged; Photos not started. Original group Host contract RED1versus6 repaired without changing assertion; deferring only empty-group SDK-export Program warmup retains6Hosts and native SDK-candidatebound4. Eight full public files37/37,zero skip/cancel,checkPASS. Worker1197e237 latest; final full16/currentPhotos still pending. No further data deleted; PR125 draft, not merged. See integration report.
