@@ -450,9 +450,10 @@ for (const [closedRoots, benchmarkControl = "1", automaticFlag = "1", costPolicy
         && event.reason === "memory-level3")
       if (enabled) {
         const recycled = await waitForEvent(logs,
-          event => event.event === "semantic.worker.pressure-recycle.complete"
-            || event.event === "semantic.worker.pressure-recycle.skipped", recycleStart)
+          event => event.event === "semantic.worker.pressure-recycle.complete", recycleStart)
         assert.equal(recycled.event, "semantic.worker.pressure-recycle.complete", JSON.stringify(recycled))
+        const attempts = fs.readFileSync(path.join(logs, "server.log"), "utf8").split("\n").filter(Boolean).map(JSON.parse)
+        for (const attempt of attempts.slice(recycleStart).filter(event => event.event === "semantic.worker.pressure-recycle.skipped")) assert.match(attempt.reason, /worker-not-quiescent/, "only the active preparation lease may defer this recycle")
         assert.ok(recycled.oldThreadId > 0)
         assert.ok(recycled.newThreadId > 0)
         assert.notEqual(recycled.newThreadId, recycled.oldThreadId)

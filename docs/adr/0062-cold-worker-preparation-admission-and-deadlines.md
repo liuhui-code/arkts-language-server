@@ -60,3 +60,7 @@ SDK-partial任务已结清不等于目标组Program已建立；局部能力按�
 2026-12-03实现补充：[ADR0065](0065-first-group-derivation-and-demand-preparation.md)将文件监听的明确配置变化
 纳入同一项目准备owner的按root配置身份。它撤销准备资格，不将任意watch/rootDirty当作恢复预算重置；
 共享任务的Worker世代、等待者独立取消与原半开/频率上限继续生效。普通body编辑仍走已建立owner的原增量路线。
+
+## 2026-12-04 实际范围与模块资格补充
+
+见 [ADR0067](0067-query-scope-preparation-and-module-qualification.md)（Proposed、用户授权实施）。根准备结清不证明目标实际覆盖；内部范围需求回到原项目/世代 owner，在既有1800秒准备执行预算内共享，不延长普通30秒业务期限。根图完整性与逐模块/依赖闭包资格分开，失败候选、未知全局输入及完整搜索域不得过滤。本文原始取消/恢复、输入身份和最终围栏不变；不追认 Proposed 为 Accepted。

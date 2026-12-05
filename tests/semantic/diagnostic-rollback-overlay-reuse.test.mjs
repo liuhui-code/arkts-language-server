@@ -30,6 +30,7 @@ for (const owned of [true, false]) test(`cancelled read-only diagnostic retains 
     let queries = 0
     const query = async () => {
       const expected = ++queries
+      const before = rows().filter(row => row.method === "typeDefinitions").length
       const response = await f.session.request("textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1),
       })
@@ -37,8 +38,15 @@ for (const owned of [true, false]) test(`cancelled read-only diagnostic retains 
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
       return wait(() => {
-        const observed = rows().filter(row => row.method === "typeDefinitions")
-        assert.ok(observed.length <= expected, "one observed semantic job per exact public query")
+        const attempts = rows().filter(row => row.method === "typeDefinitions")
+        const latest = attempts.slice(before)
+        assert.ok(latest.length <= 2, "at most one typed preparation handoff per public query")
+        assert.ok(latest.every(row => row.ok === true || row.errorCode === "group-preparation-required"),
+          "a refused cold attempt cannot be counted as successful semantic work")
+        if (expected === 3) assert.ok(latest.every(row => row.ok === true),
+          "a cancelled read-only diagnostic cannot revoke the target's prepared model")
+        const observed = attempts.filter(row => row.ok === true)
+        assert.ok(observed.length <= expected, "one successful semantic job per exact public query")
         return observed.length === expected ? observed[expected - 1] : undefined
       }, "the exact public query must finish its observation")
     }

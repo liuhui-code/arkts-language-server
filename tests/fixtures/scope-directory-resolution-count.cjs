@@ -1,5 +1,11 @@
 const fs = require("node:fs"), path = require("node:path"), Module = require("node:module")
 if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
+  const { parentPort } = require("node:worker_threads"), post = parentPort.postMessage, terminals = new Map()
+  parentPort.postMessage = function(message, ...args) {
+    if (typeof message?.protocol === "number" && typeof message.id === "number" && typeof message.ok === "boolean")
+      terminals.set(message.id, { ok: message.ok, errorCode: message.ok ? undefined : message.error.code })
+    return Reflect.apply(post, this, [message, ...args])
+  }
   const directory = path.dirname(process.env.ARKTS_LSP_LOG_DIR), root = path.join(directory, "workspace")
   if (!path.basename(directory).startsWith("arkts-semantic-ready-")) throw Error("private fixture required")
   const physicalRoot = fs.realpathSync.native(root)
@@ -78,8 +84,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
     finally {
       if (process.env.ARKTS_TEST_DELAY_SCOPE_OBSERVATION === "1" && request.method === "typeDefinitions"
         && ++typeDefinitionObservations === 3) await new Promise(resolve => setTimeout(resolve, 80))
+      const terminal = terminals.get(request.id); terminals.delete(request.id)
       fs.appendFileSync(path.join(directory, "directory-resolution-count.jsonl"),
-      JSON.stringify({ method: request.method, id: request.id, membershipEnumerations, roleTokenLookups, identityFormats, identityParses, stampArrayComparisons, groupNormalizations, groupDiscoveries, roleCatalogChanges, roleParses, overlayValidationLookups, graphRebuilds, cumulativeGraphRebuilds, influenceBuilds, graphTraversals, graphStepWalksByPhase, count, sourceReads, leafStats, leafStatsByPhase, duplicateFinalConfigurationComparisons, membershipRawPassesByPhase, firstRead, firstResolution, callers, statCallers }) + "\n") }
+      JSON.stringify({ method: request.method, id: request.id, ...terminal, membershipEnumerations, roleTokenLookups, identityFormats, identityParses, stampArrayComparisons, groupNormalizations, groupDiscoveries, roleCatalogChanges, roleParses, overlayValidationLookups, graphRebuilds, cumulativeGraphRebuilds, influenceBuilds, graphTraversals, graphStepWalksByPhase, count, sourceReads, leafStats, leafStatsByPhase, duplicateFinalConfigurationComparisons, membershipRawPassesByPhase, firstRead, firstResolution, callers, statCallers }) + "\n") }
   }
   const compile = Module.prototype._compile
   Module.prototype._compile = function(source, file) {

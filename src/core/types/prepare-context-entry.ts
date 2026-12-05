@@ -6,6 +6,7 @@ import type { SourceResetAdmissions } from "./source-reset-admission.js"
 import { reconcileResolutionOwner, synchronizeContextDelta, typeContextResetReason } from "./type-context-reset.js"
 import type { WorkspaceEngineEntry } from "./type-workspace-entry.js"
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
+import { admitColdScope } from "./cold-scope-admission.js"
 
 interface ResolutionAdmissionPort {
   resolver: LocalPackageResolver
@@ -47,6 +48,10 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
   }
   // Construction may throw. Keep its pending capsule so a later cold acquire
   // cannot silently admit a configuration that failed this replacement window.
+  if (!port.coordinator.peek(contextId)) {
+    port.admissions.assertCurrent(proof, port.checkpoint)
+    admitColdScope(workspace, port.resolver, port.checkpoint, port.access)
+  }
   const lease = port.coordinator.acquire(contextId, promoteRecency)
   const entry = lease.context, newEntry = previous !== entry
   const started = port.trace ? performance.now() : undefined

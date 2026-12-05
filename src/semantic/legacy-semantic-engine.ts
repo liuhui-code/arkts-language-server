@@ -7,7 +7,8 @@ import type { SemanticWorkerReferencesArgs } from "./worker-protocol.js"
 import { DocumentSymbolOperation } from "./document-symbol-operation.js"
 import { referenceCheckpoint } from "./references/reference-context-retention.js"
 import { fileURLToPath, pathToFileURL } from "node:url"
-
+import { assertGlobalSourceModel, diagnosticRootProfile } from "./global-source-model.js"
+import { hasSourceConfigurationFailure } from "../project/semantic-unit-qualification.js"
 import type {
   DocumentSnapshot,
   TextPosition,
@@ -79,7 +80,6 @@ import { referenceQueryPosition, prepareReferenceAnchor, runResidentReferenceQue
 import { prepareCallHierarchyContext, prepareInteractiveContext, toLegacyPosition } from "./interactive-workspace.js"
 import { toPublicCallHierarchyItem,
   toLegacyCallHierarchyItem, toPublicRange, toLegacyRange } from "./legacy-result-mappers.js"
-
 export type { LegacySemanticEngineRuntimeOptions } from "./semantic-engine-runtime-options.js"
 
 export class LegacySemanticEngine implements SemanticEnginePort {
@@ -117,9 +117,9 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     return this.engines.runtimeStats()
   }
 
-  async prepareOpenGroup(document: DocumentSnapshot, signal?: AbortSignal): Promise<boolean> {
-    return prepareOpenedGroup(document, signal, this.engines, () => this.prepare(document, { line: 0, character: 0 }, false,
-      this.interactiveProjectRootProfile, [], "query-inputs", true).engine)
+  async prepareOpenGroup(document: DocumentSnapshot, signal?: AbortSignal, original: boolean | "current" = false): Promise<boolean> {
+    return prepareOpenedGroup(document, signal, this.engines, () => this.prepare(document, { line: 0, character: 0 }, original === true,
+      original === "current" ? "current" : this.interactiveProjectRootProfile, [], "query-inputs", !original).engine, original !== false)
   }
   async semanticReadiness(query: SemanticReadinessQuery) { return this.projectPreparation.read(query, this.projects, this.documents, this.engines) }
   restoreInitialPreparation(rootUri: string): void { this.projectPreparation.restoreCompleted(rootUri) }
@@ -197,7 +197,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   async implementations(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
-    return runNavigationQuery("implementations", query, { sync: () => this.sync(query.document),
+    return runNavigationQuery("implementations", query, { sync: () => { assertGlobalSourceModel(this.packageResolver, this.projects, query.document); this.sync(query.document) },
       prepare: scope => this.prepare(query.document, query.position, scope) })
   }
 
@@ -208,7 +208,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   }
 
   async residentReferences(query: SemanticReferencesQuery, synchronize = false, qualification?: SemanticWorkerReferencesArgs["qualifiedOnly"]): Promise<VersionedSemanticResult<SemanticReferencesOutcome | null>> {
-    assertActive(query.signal)
+    assertActive(query.signal); assertGlobalSourceModel(this.packageResolver, this.projects, query.document)
     if (qualification === "source") {
       this.runtime.refreshMemoryPressure?.()
       return this.sourceReferenceOwner.references(query, referenceCheckpoint(this.runtime.hostCancellationToken) ?? (() => {}), this.runtime.references?.trace ? this.logger : undefined)
@@ -228,7 +228,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     forceLegacy = false,
     candidateAnchorPosition?: TextPosition,
   ): Promise<VersionedSemanticResult<SemanticReferencesOutcome>> {
-    assertActive(query.signal)
+    assertActive(query.signal); assertGlobalSourceModel(this.packageResolver, this.projects, query.document)
     this.sync(query.document)
     const { position } = referenceQueryPosition(query, this.projects)
     if (candidateAnchorUri && candidateAnchorPosition) position.expectedReferenceAnchor = {
@@ -243,7 +243,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   async referenceAnchor(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
-    assertActive(query.signal)
+    assertActive(query.signal); assertGlobalSourceModel(this.packageResolver, this.projects, query.document)
     this.sync(query.document)
     const { position } = referenceQueryPosition(query, this.projects)
     return prepareReferenceAnchor(
@@ -253,12 +253,12 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   }
 
   async prepareRename(query: SemanticQuery): Promise<VersionedSemanticResult<SemanticPrepareRenameOutcome>> {
-    return runPrepareRenameQuery(query, { sync: () => this.sync(query.document),
+    return runPrepareRenameQuery(query, { sync: () => { assertGlobalSourceModel(this.packageResolver, this.projects, query.document); this.sync(query.document) },
       prepare: () => this.prepare(query.document, query.position, true) })
   }
 
   async rename(query: SemanticRenameQuery): Promise<VersionedSemanticResult<SemanticRenameOutcome>> {
-    return runRenameQuery(query, { sync: () => this.sync(query.document),
+    return runRenameQuery(query, { sync: () => { assertGlobalSourceModel(this.packageResolver, this.projects, query.document); this.sync(query.document) },
       prepare: () => this.prepare(query.document, query.position, true) })
   }
 
@@ -357,7 +357,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     query: SemanticCallHierarchyItemQuery,
   ): Promise<SemanticCallHierarchyIncomingOutcome> {
     return withSynchronousInputPreparation<SemanticCallHierarchyIncomingOutcome>(() => {
-      assertActive(query.signal)
+      assertActive(query.signal); assertGlobalSourceModel(this.packageResolver, this.projects, query.source)
       const membershipFailure = prepareIncomingCallMembership(this.documents, query.source.workspaceRootUri)
       if (membershipFailure) return membershipFailure
       const prepared = this.prepareCallHierarchySource(
@@ -404,7 +404,7 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     return runDiagnosticQuery(query, {
       sync: () => this.sync(query.document),
       prepare: () => this.prepare(query.document, { line: 0, character: 0 }, false,
-        this.interactiveProjectRootProfile, [], false),
+        diagnosticRootProfile(this.packageResolver, this.projects, query.document, this.interactiveProjectRootProfile), [], false),
     })
   }
 
@@ -462,9 +462,9 @@ export class LegacySemanticEngine implements SemanticEnginePort {
   private completionPorts(query: Pick<SemanticQuery, "document" | "signal">): CompletionPorts {
     return {
       sync: () => this.sync(query.document), checkpoint: () => assertActive(query.signal),
-      operationScoped: () => this.engines.hasOperationScopes(toFilePath(query.document.workspaceId), toFilePath(query.document.uri)),
+      operationScoped: () => this.engines.hasOperationScopes(toFilePath(query.document.workspaceId), toFilePath(query.document.uri), true),
       hasGroups: () => this.engines.hasSemanticGroups(toFilePath(query.document.workspaceId)),
-      membershipComplete: () => this.documents.membershipFor(toFilePath(query.document.workspaceId)!).status === "complete",
+      membershipComplete: () => this.documents.membershipFor(toFilePath(query.document.workspaceId)!).status === "complete" && !hasSourceConfigurationFailure(this.packageResolver.projectFor(toFilePath(query.document.workspaceId)!).scopeFor(toFilePath(query.document.uri)!)),
       runtime: { projectRootProfile: this.interactiveProjectRootProfile, memberCompletionProjectRootProfile: this.memberCompletionProjectRootProfile,
         autoImportProjectRootProfile: this.autoImportProjectRootProfile, autoImportBatchRootLimit: this.autoImportBatchRootLimit,
         autoImportTrimBetweenBatches: this.autoImportTrimBetweenBatches },

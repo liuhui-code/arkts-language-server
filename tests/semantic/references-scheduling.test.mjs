@@ -83,7 +83,8 @@ test(selectedPolicy ? "L04 selected policy preserves interactive lanes and rejec
   // Only requests sent while references is active belong to this lane audit.
   const interactive = readEvents(logDirectory)
     .filter(({ event }) => event === "references.interactive.start")
-  assert.deepEqual(interactive.map(({ method }) => method), ["define", "hover"])
+  assert.deepEqual(interactive.map(({ method }) => method), ["define", "prepareScope", "define", "hover"],
+    "one typed cold miss and its single shared preparation stay ahead of the running reference verifier")
   assert.ok(interactive.every(({ queueWaitMs }) => queueWaitMs >= 0 && queueWaitMs < 250))
 
   session.changeDocument({ uri: queryUri, version: 2, text: `${query}// changed\n` })

@@ -182,3 +182,5 @@ links the current per-feature status; focused and full verification remain disti
 ## 2026-11-30 integration candidate validation
 
 ADR0053–0057及0059–0061对应当前集成候选已完成本地最终`pnpm check:fast`2933/2933，零skip/cancel/todo；1135输入、5产物、73资产前后未变。各ADR仍为Proposed，独立审阅/平台CI状态由实际PR记录，不追认Accepted。ADR0058仅保留未采纳实验的历史文档，本轮没有将该实验实现纳入产品。合成20K补全规模对照不代替Photos/API20、Windows/Zed UI或正式耐久验收；详情与全局资格长尾仍未关闭。见[最终验证](../reports/2026-11-30-completion-admission-and-rollback.md)。
+
+- [0067：实际查询范围准备与逐模块资格](0067-query-scope-preparation-and-module-qualification.md) — Proposed、用户授权实施；补0062/0065实际目标与范围覆盖，分离根完整性和逐模块资格，保留0064输入及0066机会式高亮合同。

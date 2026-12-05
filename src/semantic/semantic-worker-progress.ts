@@ -1,6 +1,9 @@
+import { withSemanticScopeAdmission } from "../core/types/semantic-scope-preparation.js"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { parentPort, workerData } from "node:worker_threads"
 import type { SemanticWorkerMutation, SemanticWorkerRequest } from "./worker-protocol.js"
+import { withPreparationLifetime } from "../core/types/prepared-scope-residency.js"
+import { usesGlobalRequestDeadline } from "./semantic-request-lanes.js"
 
 const phases = ["idle", "request", "synchronize", "program", "checker", "semantic-query", "terminal"] as const
 type Phase = typeof phases[number]
@@ -25,7 +28,8 @@ export function compilerSynchronizationActivity(): void {
 export function runWorkerCommand(command: SemanticWorkerMutation | SemanticWorkerRequest,
   run: () => Promise<void>): Promise<void> {
   const ticket = { epoch: command.epoch, commandId: "method" in command ? command.id : -command.revision }
-  return scope.run(ticket, async () => {
+  const cell = "method" in command && (command.method === "prepareDocument" || command.method === "prepareScope") ? command.args.lifetime : undefined
+  return withPreparationLifetime(cell, () => withSemanticScopeAdmission("method" in command && !usesGlobalRequestDeadline(command.method) && !["semanticReadiness", "prepareDocument", "prepareScope"].includes(command.method), () => scope.run(ticket, async () => {
     if (words) {
       Atomics.store(words, 0, ticket.epoch); Atomics.store(words, 1, ticket.commandId); Atomics.store(words, 2, 1)
       Atomics.store(words, 10, 0)
@@ -36,7 +40,7 @@ export function runWorkerCommand(command: SemanticWorkerMutation | SemanticWorke
         Atomics.store(words, 2, 0)
       }
     }
-  })
+  })), "method" in command && command.method === "prepareScope" && command.args.foreground === true)
 }
 
 /** Worker-local milestones; only the parent validating the envelope can establish receipt. */

@@ -39,7 +39,7 @@ export function isActiveProjectSource(
 }
 
 /** Bounded, single-scan container witnesses; never a cross-query validity cache. */
-export function createProjectSourceEligibility(project: HarmonyProjectModel, checkpoint: () => void) {
+export function createProjectSourceEligibility(project: HarmonyProjectModel, checkpoint: () => void, retainUnqualified = false) {
   const containers = new Map<string, string>()
   let pathBytes = 0
   let retainable = true
@@ -58,6 +58,15 @@ export function createProjectSourceEligibility(project: HarmonyProjectModel, che
   }
   return {
     includes(sourcePath: string, directoryTraversal = false, physicalPath?: string): boolean {
+      if (retainUnqualified) {
+        const source = project.resolveSourceScope(sourcePath, physicalPath)
+        // Namespace discovery is broader than semantic target admission. Retain
+        // failed-module candidates so globals/references cannot disappear from proof.
+        if (source.scope.status === "unavailable" && source.scope.moduleRoot && source.physicalPath) {
+          const root = source.scope.moduleRoot, physicalRoot = resolveContainer(root)
+          if (containsResolvedPath(root, path.resolve(sourcePath)) && containsResolvedPath(physicalRoot, source.physicalPath)) return true
+        }
+      }
       return isActiveProjectSource(project, sourcePath, directoryTraversal, physicalPath, resolveContainer)
     },
     retainable(): boolean { return retainable },

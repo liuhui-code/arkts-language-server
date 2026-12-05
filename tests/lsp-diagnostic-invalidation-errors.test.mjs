@@ -33,3 +33,31 @@ for (const code of ["content-modified", "unexpected-failure"]) {
     assert.equal(failures.length, code === "content-modified" ? 0 : 1)
   })
 }
+
+for (const order of ["before", "after"]) {
+  test(`preparation notification ${order} the pending diagnostic terminal resumes its current input`, async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-diagnostic-preparation-"))
+    const serverPath = path.join(root, "server.cjs")
+    buildSync({ entryPoints: [path.join(projectRoot, "tests/fixtures/lsp/diagnostic-invalidation-server.ts")],
+      bundle: true, platform: "node", target: "node20", format: "cjs", outfile: serverPath })
+    const server = new LspProcess({ serverPath, env: { ARKTS_TEST_DIAGNOSTIC_ERROR: "preparation-" + order } })
+    t.after(async () => { await server.close(); fs.rmSync(root, { recursive: true, force: true }) })
+    const uri = pathToFileURL(path.join(root, "A.ets")).href
+    server.send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+      rootUri: pathToFileURL(root).href, capabilities: {}, processId: process.pid,
+    } })
+    assert.equal((await server.response(1)).error, undefined)
+    server.send({ jsonrpc: "2.0", method: "initialized", params: {} })
+    server.send({ jsonrpc: "2.0", method: "textDocument/didOpen", params: {
+      textDocument: { uri, languageId: "arkts", version: 1, text: "export const current = 1" },
+    } })
+    await server.notification("window/logMessage", ({ params }) => params.message === "fixture diagnosis entered")
+    server.send({ jsonrpc: "2.0", id: 2, method: "textDocument/completion", params: {
+      textDocument: { uri }, position: { line: 0, character: 1 },
+    } })
+    assert.equal((await server.response(2)).error, undefined)
+    const result = await server.notification("textDocument/publishDiagnostics", ({ params }) =>
+      params.uri === uri && params.version === 1, 3000)
+    assert.deepEqual(result.params.diagnostics, [])
+  })
+}

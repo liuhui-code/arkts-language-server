@@ -24,12 +24,12 @@ test("saving one body in a dependency cycle retains unrelated node bindings and 
     await exact(); await exact()
     const file = path.join(sourceRoot, "Unused350.ts"), original = fs.readFileSync(file, "utf8")
     for (const text of [original.replace("= 350", "= 350 + 1"), original]) {
+      const before = retentionRows(f).length
       fs.writeFileSync(file, text)
       f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
         changes: [{ uri: f.uri(`${folder}/Unused350.ts`), type: 2 }] } })
       await exact()
-      const rows = fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
-      const observed = rows.filter(row => row.method === "typeDefinitions").at(-1)
+      const observed = retentionWindow(retentionRows(f).slice(before))
       t.diagnostic(JSON.stringify({ changed: "Unused350.ts", observed }))
       assert.deepEqual(observed.replacements, ["Unused349.ts", "Unused350.ts"],
         "only the changed source and its resolution-proof consumer require replacement")
@@ -217,6 +217,7 @@ test("topology changes maintain reverse edges without rebuilding an unchanged gr
     assert.deepEqual(warm.result, [])
     const file = path.join(sourceRoot, "Unused350.ts"), original = fs.readFileSync(file, "utf8")
     for (const content of [`class ${name} {}\n`, original, `class ${name} {}\n`, null, original]) {
+      const before = retentionRows(f).length
       const type = content === null ? 3 : fs.existsSync(file) ? 2 : 1
       if (content === null) fs.unlinkSync(file)
       else fs.writeFileSync(file, content)
@@ -226,9 +227,7 @@ test("topology changes maintain reverse edges without rebuilding an unchanged gr
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, !content || content === original ? [] : [{ uri: f.uri(`${folder}/Unused350.ts`),
         range: { start: { line: 0, character: 6 }, end: { line: 0, character: 6 + name.length } } }])
-      const rows = fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8")
-        .trim().split("\n").map(JSON.parse)
-      const observed = rows.filter(row => row.method === "typeDefinitions").at(-1)
+      const observed = retentionWindow(retentionRows(f).slice(before))
       t.diagnostic(JSON.stringify({ topologyChanged: true, observed }))
       assert.ok(observed.inputInfluenceBuilds > 0, "a real topology change must update influence")
       assert.equal(observed.topologyScans, 0,
@@ -245,6 +244,19 @@ test("topology changes maintain reverse edges without rebuilding an unchanged gr
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
   })
+
+// A public query may settle a typed admission prefix, prepare, then execute.
+// Count every actual operation since the edit, including failed prefixes, so
+// preparation cannot hide duplicate repairs or whole-graph work.
+function retentionRows(f) {
+  return fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
+}
+function retentionWindow(rows) {
+  const result = { parts: rows.map(({ id, method }) => ({ id, method })) }
+  for (const key of ["replacements", "resolutions", "roleDirectoryInputs"]) result[key] = rows.flatMap(row => row[key])
+  for (const key of ["topologyScans", "inputInfluenceBuilds", "ownerRetentionVisits"]) result[key] = rows.reduce((sum, row) => sum + row[key], 0)
+  return result
+}
 
 
 test("shared resolution ownership stays bounded across repeated saved bodies and duplicate import requests",

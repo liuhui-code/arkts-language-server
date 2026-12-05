@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
 import { diagnostic, location, waitForEvent } from "../support/semantic-recycle-lsp.mjs"
+import { createTestResourceScope } from "../support/test-resource-scope.mjs"
 
 for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
   ["references refresh aggregate RSS before admitting a stale-pressure multi-batch plan", "batched", "1", "1", "1", "1"],
@@ -22,7 +23,7 @@ for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
   test(name,
     { timeout: 60_000 }, async t => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-reference-pressure-sample-"))
-      t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+      const track = createTestResourceScope(t, () => fs.rmSync(directory, { recursive: true, force: true }))
       const workspace = path.join(directory, "workspace")
       const sdk = path.join(directory, "sdk")
       const logs = path.join(directory, "logs")
@@ -54,7 +55,7 @@ for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
           ARKTS_TEST_REFERENCE_VERIFIER_DELAY_MS: strategy === "batched" ? "1500" : "0",
         },
       })
-      t.after(() => session.close().catch(() => {}))
+      track(() => session.close().catch(() => {}))
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
       session.openDocument({ uri, version: 1, text: source })
       assert.deepEqual((await diagnostic(session, uri, 1)).params.diagnostics, [])
@@ -143,7 +144,7 @@ for (const [name, budget, benchmark, pressureFlag, batchRoots, trace, cancel = f
   test(name,
   { timeout: 60_000 }, async t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-anchor-pressure-"))
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const track = createTestResourceScope(t, () => fs.rmSync(directory, { recursive: true, force: true }))
     const workspace = path.join(directory, "workspace")
     const sdk = path.join(directory, "sdk")
     const logs = path.join(directory, "logs")
@@ -184,7 +185,7 @@ for (const [name, budget, benchmark, pressureFlag, batchRoots, trace, cancel = f
         ARKTS_L01_SEMANTIC_WORKER_RECYCLE: "0", ARKTS_L03_PRESSURE_WORKER_RECYCLE: "0",
       },
     })
-    t.after(() => session.close().catch(() => {}))
+    track(() => session.close().catch(() => {}))
     await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
     const create = await session.transport.serverRequest("window/workDoneProgress/create", () => true, 10_000)
     session.transport.send({ jsonrpc: "2.0", id: create.id, result: null })

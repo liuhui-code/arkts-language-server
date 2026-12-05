@@ -2,6 +2,7 @@ import path from "node:path"
 import ts from "typescript"
 import type { ProjectMembershipSnapshot } from "../workspace/semantic-workspace-view.js"
 import { sdkContains, type SdkComponent } from "../sdk/environment.js"
+import { recordCompilerProgramBuild } from "./compiler-query-timing.js"
 
 const observedPrograms = new WeakMap<ts.Program, number>()
 let nextProgramSequence = 0
@@ -13,6 +14,7 @@ export function measureOfficialCompilerReadiness(service: ts.LanguageService): {
   compilerAvailable: boolean
   getProgramMs: number
   createProgramMs: number
+  createProgramEvents: number
   getTypeCheckerMs: number
 } {
   ts.PerformanceDotting.setPerformanceSwitch(ts.PerformanceDotting.AnalyzeMode.TRACE)
@@ -20,17 +22,19 @@ export function measureOfficialCompilerReadiness(service: ts.LanguageService): {
   let program: ts.Program | undefined
   let getProgramMs = 0
   let createProgramMs = 0
+  let createProgramEvents = 0
   try {
     program = service.getProgram()
     getProgramMs = performance.now() - programStarted
   } finally {
-    createProgramMs = ts.PerformanceDotting.getEventData()
-      .filter(event => event.name === "createProgram")
-      .reduce((total, event) => total + event.duration / 1_000_000, 0)
+    const events = ts.PerformanceDotting.getEventData().filter(event => event.name === "createProgram")
+    createProgramEvents = events.length
+    createProgramMs = events.reduce((total, event) => total + event.duration / 1_000_000, 0)
+    recordCompilerProgramBuild(createProgramEvents, createProgramMs)
   }
   const checkerStarted = performance.now()
   const checker = program?.getTypeChecker()
-  return { compilerAvailable: program !== undefined && checker !== undefined, getProgramMs, createProgramMs, getTypeCheckerMs: performance.now() - checkerStarted }
+  return { compilerAvailable: program !== undefined && checker !== undefined, getProgramMs, createProgramMs, createProgramEvents, getTypeCheckerMs: performance.now() - checkerStarted }
 }
 
 /** Counts the existing Program only; does not create a second semantic owner. */

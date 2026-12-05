@@ -102,6 +102,7 @@ export interface SemanticCompletionTraceContext {
 
 export interface SemanticTypeQueryContext {
   state: SemanticTypeEngineState
+  readonly operationScoped?: boolean
   prepareForQueries(): void
   completionRootSnapshot?(prefix: string): { readonly roots: readonly string[]; current(): boolean } | undefined
   complete(

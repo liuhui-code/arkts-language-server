@@ -15,6 +15,12 @@ if (process.env.ARKTS_LSP_LOG_DIR) {
       return Reflect.apply(compile, this, [source, file])
     }
   } else {
+    const { parentPort } = threads, post = parentPort.postMessage, terminals = new Map()
+    parentPort.postMessage = function(message, ...args) {
+      if (typeof message?.protocol === "number" && typeof message.id === "number" && typeof message.ok === "boolean")
+        terminals.set(message.id, { ok: message.ok, errorCode: message.ok ? undefined : message.error.code })
+      return Reflect.apply(post, this, [message, ...args])
+    }
     let replacements = new Set(), resolutions = [], roleDirectoryInputs = [], ownerRetentionVisits = 0, topologyScans = 0, inputInfluenceBuilds = 0, updateDepth = 0, method, requestId, graphStates = [], aliasTransitions = [], factPasses = [], factDecisions = [], enumerations = []
     const graphIds = new WeakMap(); let graphSerial = 0
     const graphId = graph => { if (!graphIds.has(graph)) graphIds.set(graph, ++graphSerial); return graphIds.get(graph) }
@@ -75,8 +81,8 @@ if (process.env.ARKTS_LSP_LOG_DIR) {
       replacements = new Set(); resolutions = []; roleDirectoryInputs = []; ownerRetentionVisits = 0; topologyScans = 0; inputInfluenceBuilds = 0; method = request.method; requestId = request.id; graphStates = []; aliasTransitions = []; factPasses = []; factDecisions = []; enumerations = []
       try { return await run() }
       finally { fs.appendFileSync(path.join(directory, "graph-node-retention.jsonl"), JSON.stringify({
-        id: request.id, method: request.method, replacements: [...replacements].sort(), resolutions,
-        topologyScans, inputInfluenceBuilds, roleDirectoryInputs, ownerRetentionVisits, graphStates, aliasTransitions, factPasses, factDecisions, enumerations }) + "\n"); method = undefined }
+        id: request.id, method: request.method, ...terminals.get(request.id), replacements: [...replacements].sort(), resolutions,
+        topologyScans, inputInfluenceBuilds, roleDirectoryInputs, ownerRetentionVisits, graphStates, aliasTransitions, factPasses, factDecisions, enumerations }) + "\n"); terminals.delete(request.id); method = undefined }
     }
     Module.prototype._compile = function(source, file) {
       if (path.basename(file) === "semantic-worker.cjs") {

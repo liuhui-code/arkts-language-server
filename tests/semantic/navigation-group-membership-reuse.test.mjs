@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
+import { observationRows, observationWindow } from "../support/semantic-observation-window.mjs"
 import { completeLogEvents } from "../support/complete-log-events.mjs"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
@@ -325,13 +326,12 @@ test("saved disk delta updates only changed role facts while preserving public i
     }
     await exact(); await exact()
     const file = path.join(sourceRoot, "Unused350.ts"), original = fs.readFileSync(file, "utf8")
+    let offset = observationRows(f, "directory-resolution-count.jsonl").length
     fs.writeFileSync(file, original.replace("= 350", "= 350 + 1"))
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
       changes: [{ uri: f.uri(`${folder}/Unused350.ts`), type: 2 }] } })
     await exact()
-    const rows = fs.readFileSync(path.join(f.directory, "directory-resolution-count.jsonl"), "utf8")
-      .trim().split("\n").map(JSON.parse).filter(row => row.method === "typeDefinitions")
-    const observed = rows.at(-1)
+    const observed = await observationWindow(f, "directory-resolution-count.jsonl", offset, "typeDefinitions")
     t.diagnostic(JSON.stringify(observed))
     assert.equal(observed.roleTokenLookups, 2,
       "only the changed fact token and its authoritative read admission are polled")
@@ -345,13 +345,13 @@ test("saved disk delta updates only changed role facts while preserving public i
     assert.match(JSON.stringify(hover.result), /value350: number/)
     const other = path.join(sourceRoot, "Unused351.ts"), otherOriginal = fs.readFileSync(other, "utf8")
     for (const undo of [false, true]) {
+      offset = observationRows(f, "directory-resolution-count.jsonl").length
       fs.writeFileSync(file, undo ? original : original.replace("= 350", '= "updated"'))
       fs.writeFileSync(other, undo ? otherOriginal : otherOriginal.replace("= 351", '= "second"'))
       f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
         changes: [350, 351].map(index => ({ uri: f.uri(`${folder}/Unused${index}.ts`), type: 2 })) } })
       await exact()
-      const batch = fs.readFileSync(path.join(f.directory, "directory-resolution-count.jsonl"), "utf8")
-        .trim().split("\n").map(JSON.parse).filter(row => row.method === "typeDefinitions").at(-1)
+      const batch = await observationWindow(f, "directory-resolution-count.jsonl", offset, "typeDefinitions")
       t.diagnostic(JSON.stringify({ undo, roleTokenLookups: batch.roleTokenLookups }))
       assert.equal(batch.roleTokenLookups, 4, "both full-project delta paths survive current semantic-scope exclusion")
       for (const index of [350, 351]) {
@@ -376,31 +376,25 @@ for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen 
       `export const value${i} = ${i}\n`)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    let queryCount = 0
+    let offset = observationRows(f, "directory-resolution-count.jsonl").length
     const query = async () => {
-      const expected = ++queryCount
       const response = await f.session.request("textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
-      const file = path.join(f.directory, "directory-resolution-count.jsonl"), deadline = performance.now() + 5000
-      // The public response precedes the observer's finally; join this query's
-      // complete record instead of accidentally reading the previous query.
-      while (true) {
-        const rows = fs.existsSync(file) ? completeLogEvents(file).filter(row => row.method === "typeDefinitions") : []
-        assert.ok(rows.length <= expected, "one observed semantic job per exact public query")
-        if (rows.length === expected) return rows[expected - 1]
-        assert.ok(performance.now() < deadline, "the current query must publish its own complete observation")
-        await new Promise(resolve => setTimeout(resolve, 5))
-      }
+      const observed = await observationWindow(f, "directory-resolution-count.jsonl", offset, "typeDefinitions")
+      offset = observationRows(f, "directory-resolution-count.jsonl").length
+      return observed
     }
     await query()
     const uri = f.uri(`${folder}/Unused350.ts`), original = fs.readFileSync(path.join(sourceRoot, "Unused350.ts"), "utf8")
+    offset = observationRows(f, "directory-resolution-count.jsonl").length
     f.session.openDocument({ uri, version: 1, text: original })
     await query()
     assert.equal((await query()).roleTokenLookups, 0, "unchanged open-document queries retain completed facts")
     for (const [version, text] of [[2, original.replace("= 350", "= 350 + 1")], [3, original]]) {
+      offset = observationRows(f, "directory-resolution-count.jsonl").length
       f.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didChange", params: {
         textDocument: { uri, version }, contentChanges: [{ text }] } })
       const observed = await query()
@@ -414,10 +408,12 @@ for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen 
       assert.equal(hover.error, undefined, JSON.stringify(hover))
       assert.match(JSON.stringify(hover.result), version === 2 ? /value350: number/ : /value350: 350/)
     }
+    offset = observationRows(f, "directory-resolution-count.jsonl").length
     f.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri } } })
     const closed = await query()
     assert.equal(closed.roleTokenLookups, owned ? 2 : 401, "close restores the changed fact through a guarded disk read")
     const log = path.join(f.directory, "directory-resolution-count.jsonl"), beforeReopen = completeLogEvents(log).length
+    offset = beforeReopen
     f.session.openDocument({ uri, version: 1, text: original })
     await query()
     const reopening = completeLogEvents(log).slice(beforeReopen)
@@ -489,6 +485,7 @@ test("hot navigation reuses immutable group path metadata without renormalizing 
       .trim().split("\n").map(JSON.parse).filter(row => row.method === "typeDefinitions")
     t.diagnostic(JSON.stringify(rows))
     assert.equal(rows.length, 2)
+    assert.ok(rows.every(row => row.projectionCalls > 0), "observe the actual projection factory on each query")
     assert.equal(rows[1].memberNormalizations, 0,
       "unchanged group projection must consume immutable lexical metadata; physical input fences remain independent")
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })

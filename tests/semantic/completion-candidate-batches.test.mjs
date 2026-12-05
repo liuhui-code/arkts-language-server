@@ -10,8 +10,10 @@ import { materializeConformanceWorkspace } from "../support/materialize-conforma
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 import { conformanceGlobalScripts } from "../support/conformance-global-scripts.mjs"
 
-test("validates every ready auto-import candidate in bounded sequential root batches", { timeout: 60_000 }, async (t) => {
+for (const configured of [true, false]) test(`validates every ready auto-import candidate in bounded sequential root batches (configured=${configured})`, { timeout: 60_000 }, async (t) => {
   const materialized = await materializeConformanceWorkspace()
+  if (!configured) for (const module of ["", "entry"])
+    fs.rmSync(path.join(materialized.workspaceRoot, module, "build-profile.json5"), { force: true })
   const sourceDirectory = path.join(
     materialized.workspaceRoot,
     "entry",
@@ -44,8 +46,8 @@ test("validates every ready auto-import candidate in bounded sequential root bat
   const source = "const selected = Cha\nconst globalGuard = Home\n"
   await fs.promises.writeFile(consumerPath, source, "utf8")
   const uri = pathToFileURL(consumerPath).href
-  const globals = conformanceGlobalScripts(materialized.workspaceRoot, consumerPath)
-  assert.equal(globals.length, 6, "the fixture has six independent global scripts")
+  const globals = configured ? conformanceGlobalScripts(materialized.workspaceRoot, consumerPath) : []
+  if (configured) assert.equal(globals.length, 6, "the fixture has six independent global scripts")
   const logDirectory = path.join(materialized.root, "semantic-auto-import-batches-logs")
   const session = new LspSession({
     command: process.execPath,
@@ -98,6 +100,7 @@ test("validates every ready auto-import candidate in bounded sequential root bat
     position: positionAt(source, prefixOffset + "Cha".length),
   })
   assert.equal(response.error, undefined, JSON.stringify(response.error))
+  if (!configured) assert.equal(response.result.isIncomplete, true, "current-only discovery does not prove workspace globals")
   const items = Array.isArray(response.result) ? response.result : response.result?.items ?? []
   const matches = items.filter((item) => exportedNames.includes(item.label))
   assert.deepEqual(

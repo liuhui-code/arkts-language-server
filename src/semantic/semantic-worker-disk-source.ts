@@ -7,7 +7,7 @@ export interface SemanticWorkerDiskSource { readonly text: string }
 /** Document and item follow-up source payloads retain distinct version contracts. */
 export function admitsWorkerDiskSource(method: string, expectedDocumentVersion: unknown): boolean {
   if (method === "outgoingCalls" || method === "incomingCalls") return expectedDocumentVersion === null
-  return expectedDocumentVersion === 0 && (method === "define" || method === "typeDefinitions"
+  return expectedDocumentVersion === 0 && (method === "prepareScope" || method === "prepareDocument" || method === "define" || method === "typeDefinitions"
     || method === "hover" || method === "signatureHelp" || method === "complete"
     || method === "resolveCompletion" || method === "prepareCallHierarchy" || method === "implementations"
     || method === "references" || method === "prepareRename" || method === "rename")

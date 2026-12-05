@@ -1,3 +1,4 @@
+import { exactSourcePosition } from "./exact-source-position.js"
 import { arktsStructThisCompletionEntries } from "./typescript-struct-completion.js"
 import { touchReferenceSource } from "./reference-query-source.js"
 import { referenceInputFacts, canProveReferenceEnvironment } from "./reference-input-facts.js"
@@ -283,7 +284,7 @@ export class TypeScriptLanguageServiceEngine {
     const protectedPaths = new Set<string>()
     this.removeProjectFiles(workspace.removedPaths)
     this.updateProjectMembership(workspace)
-    this.updateSemanticRootPaths(workspace.semanticRootPaths)
+    this.updateSemanticRootPaths(preparedScopeRoots(this, workspace.semanticRootPaths, (workspace as ScopedWorkspace)[OPERATION_SCOPE]?.fallbackRoots))
     this.updateProjectContent(workspace)
     this.scriptAdmission.begin(this.scripts.size, this.generation)
     for (const document of workspace.documents) {
@@ -342,7 +343,9 @@ export class TypeScriptLanguageServiceEngine {
   }
 
   programFileStats() { return typescriptProgramStats(this.service.getProgram(), this.rootPath, this.sdkRoot, this.sdkSelection.components) }
-
+  requiresCompleteScope(): boolean { return this.hostRoots.requiresCompleteScope() }
+  coversOriginalScope(target: string): boolean { return this.hostRoots.coversOriginalScope(target) }
+  coversPreparedScope(target: string, projectedUpdate = false): boolean { return this.hostRoots.coversCurrentRoots(target, projectedUpdate) }
   compilerInputPaths(): ReadonlySet<string> | undefined { return this.compilerInputs.knownPaths() }
   private readonly observeCompilerProgram = (program: ts.Program | undefined): void => admitCompilerProgramObservation(program, this.hostRoots, this.host.getProjectVersion!())
   private readonly invalidateCompilerOwner = (): void => {
@@ -2765,18 +2768,5 @@ function leftmostCallIdentifier(expression: ts.Expression): ts.Identifier | unde
     return undefined
   }
 }
-
-function exactSourcePosition(
-  script: ScriptRecord,
-  generatedOffset: number,
-): number | undefined {
-  if (
-    !Number.isSafeInteger(generatedOffset)
-    || generatedOffset < 0
-    || generatedOffset > script.content.length
-  ) return undefined
-  const sourceOffset = script.virtualDocument.toSourceOffset(generatedOffset)
-  return script.virtualDocument.toGeneratedOffset(sourceOffset) === generatedOffset
-    ? sourceOffset
-    : undefined
-}
+import { preparedScopeRoots } from "./prepared-scope-residency.js"
+import { OPERATION_SCOPE, type ScopedWorkspace } from "./operation-scope-execution.js"

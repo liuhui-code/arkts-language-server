@@ -26,10 +26,26 @@ export interface HarmonySemanticUnitIdentity {
   readonly target: string
 }
 
+export interface HarmonyUnresolvedDependency {
+  readonly source: string
+  readonly name?: string
+  readonly specifier?: string
+  readonly reason: string
+}
+export interface HarmonyModuleFailure {
+  readonly dependencies?: readonly HarmonySemanticUnitIdentity[]
+  readonly module: string
+  readonly moduleRoot: string
+  readonly configurationSource: string
+  readonly unresolvedDependencies?: readonly HarmonyUnresolvedDependency[]
+  readonly reason: string
+}
 export interface HarmonySemanticUnit {
   readonly identity: HarmonySemanticUnitIdentity
   readonly moduleRoot: string
   readonly sourceRoots: readonly string[]
+  readonly configurationSource?: string
+  readonly unresolvedDependencies?: readonly HarmonyUnresolvedDependency[]
   readonly packageRoots?: readonly string[]
   readonly dependencies: readonly HarmonySemanticUnitIdentity[]
   readonly reverseDependencies: readonly HarmonySemanticUnitIdentity[]
@@ -39,6 +55,7 @@ export interface HarmonySemanticGraph {
   readonly status: "unconfigured" | "ready" | "unavailable"
   readonly complete: boolean
   readonly units: readonly HarmonySemanticUnit[]
+  readonly failures?: readonly HarmonyModuleFailure[]
   readonly reason?: string
 }
 
@@ -143,6 +160,7 @@ export class HarmonyProjectModel {
       this.selection!.product,
       snapshot.modules,
       filePath => readHarmonyProfile(filePath, this.configurationWitness),
+      (file, load) => this.configurationWitness ? this.configurationWitness.observePath(file, load) : load(),
     )
   }
 
@@ -238,7 +256,7 @@ function moduleScope(
 ): HarmonyProjectScope {
   const profile = readHarmonyProfile(path.join(moduleRoot, "build-profile.json5"), witness)
   if (!profile || (profile.targets !== undefined && !Array.isArray(profile.targets))) {
-    return unavailable("module-profile-unavailable")
+    return unavailable(profile === undefined ? "module-profile-missing" : !profile ? "module-profile-invalid" : "module-targets-invalid")
   }
   const moduleProfileTargets = profile.targets === undefined
     ? [{ name: "default" }]
@@ -275,36 +293,36 @@ function moduleScope(
   const physicalSourceRoots: string[] = []
   if (target.source !== undefined) {
     const source = object(target.source)
-    if (!source) return unavailable("invalid-target-source")
+    if (!source) return unavailable("invalid-target-source", targetName)
     if (source.sourceRoots !== undefined) {
       if (!Array.isArray(source.sourceRoots) || source.sourceRoots.length > MAX_MODULES) {
-        return unavailable("invalid-source-roots")
+        return unavailable("invalid-source-roots", targetName)
       }
       const sourceParent = path.join(moduleRoot, "src")
       const physicalSourceParent = physicalPath(sourceParent, witness)
       for (const directory of source.sourceRoots) {
         if (typeof directory !== "string" || !directory || path.isAbsolute(directory)) {
-          return unavailable("invalid-source-root")
+          return unavailable("invalid-source-root", targetName)
         }
         const root = path.resolve(moduleRoot, directory)
         const physical = physicalPath(root, witness)
         if (path.dirname(root) !== sourceParent || !physical || !physicalSourceParent
           || path.dirname(physical) !== physicalSourceParent || !inside(physicalModule, physical)) {
-          return unavailable("source-root-not-main-sibling")
+          return unavailable("source-root-not-main-sibling", targetName)
         }
         try {
-          if (!fs.statSync(root).isDirectory()) return unavailable("source-root-unavailable")
+          if (!fs.statSync(root).isDirectory()) return unavailable("source-root-unavailable", targetName)
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            return unavailable("source-root-unavailable")
+            return unavailable("source-root-unavailable", targetName)
           }
           try {
             // A dangling link is not a prospective source root and must fail closed.
             fs.lstatSync(root)
-            return unavailable("source-root-unavailable")
+            return unavailable("source-root-unavailable", targetName)
           } catch (linkError) {
             if ((linkError as NodeJS.ErrnoException).code !== "ENOENT") {
-              return unavailable("source-root-unavailable")
+              return unavailable("source-root-unavailable", targetName)
             }
           }
         }
@@ -320,23 +338,23 @@ function moduleScope(
   let resourceRoots = [path.join(moduleRoot, "src", "main", "resources")]
   if (target.resource !== undefined) {
     const resource = object(target.resource)
-    if (!resource) return unavailable("invalid-target-resources")
+    if (!resource) return unavailable("invalid-target-resources", targetName)
     if (resource.directories !== undefined) {
       if (!Array.isArray(resource.directories)
-        || resource.directories.length > MAX_MODULES) return unavailable("invalid-resource-directories")
+        || resource.directories.length > MAX_MODULES) return unavailable("invalid-resource-directories", targetName)
       if (resource.directories.length > 0) resourceRoots = []
       for (const directory of resource.directories) {
         if (typeof directory !== "string" || !directory || path.isAbsolute(directory)) {
-          return unavailable("invalid-resource-directory")
+          return unavailable("invalid-resource-directory", targetName)
         }
         const root = path.resolve(moduleRoot, directory)
         const physical = physicalPath(root, witness)
         if (!inside(moduleRoot, root) || !physical || !inside(physicalModule, physical)) {
-          return unavailable("resource-directory-outside-module")
+          return unavailable("resource-directory-outside-module", targetName)
         }
         try {
-          if (!fs.statSync(root).isDirectory()) return unavailable("resource-directory-unavailable")
-        } catch { return unavailable("resource-directory-unavailable") }
+          if (!fs.statSync(root).isDirectory()) return unavailable("resource-directory-unavailable", targetName)
+        } catch { return unavailable("resource-directory-unavailable", targetName) }
         if (!resourceRoots.includes(root)) resourceRoots.push(root)
       }
     }
@@ -376,9 +394,9 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null
 }
 
-function unavailable(reason: string): HarmonyProjectScope {
+function unavailable(reason: string, targetName?: string): HarmonyProjectScope {
   return projectScope({
-    status: "unavailable", reason,
+    status: "unavailable", reason, ...(targetName === undefined ? {} : { targetName }),
     sourceRoots: Object.freeze([]), resourceRoots: Object.freeze([]),
   }, [])
 }

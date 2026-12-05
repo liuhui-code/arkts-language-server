@@ -83,7 +83,15 @@ test("production composition exposes cached search and terminal catalog progress
     && fs.readFileSync(auditPath, "utf8").split("\n")
       .filter(Boolean)
       .map(JSON.parse)
-      .filter((request) => request.method === "catalog/start").length === 2)
+      .filter((request) => request.method === "catalog/start").length === 2).catch(error => {
+    // Preserve the actual start sequence before normal fixture cleanup; no
+    // timeout, expected count or successful transcript changes here.
+    t.diagnostic(JSON.stringify({ event: "catalog.start.wait.failed", stderr: server.stderr,
+      audit: fs.existsSync(auditPath) ? fs.readFileSync(auditPath, "utf8") : null,
+      log: fs.existsSync(path.join(logDirectory, "server.log"))
+        ? fs.readFileSync(path.join(logDirectory, "server.log"), "utf8") : null }))
+    throw error
+  })
   const searchStartedAt = performance.now()
   server.send({
     jsonrpc: "2.0",

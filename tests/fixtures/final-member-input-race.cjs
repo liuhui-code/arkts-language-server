@@ -135,8 +135,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
       captureCompleteMembershipProof = function(...args) { return globalThis.__memberRaceFactory(Reflect.apply(capture, this, args)) };
       const same = ProjectOperationScopes.prototype.sameMembership;
       ProjectOperationScopes.prototype.sameMembership = function(...args) { globalThis.__memberRaceBefore(); return Reflect.apply(same, this, args) };
-      const project = ProjectOperationScopes.prototype.project;
-      ProjectOperationScopes.prototype.project = function(...args) { return globalThis.__memberRaceScope(Reflect.apply(project, this, args)) };
+      const project = ProjectOperationScopes.prototype.projectObserved;
+      if (typeof project !== "function") throw Error("actual projection proof factory required");
+      ProjectOperationScopes.prototype.projectObserved = function(...args) { return globalThis.__memberRaceScope(Reflect.apply(project, this, args)) };
     }\n`
     }
     return Reflect.apply(compile, this, [source, file])

@@ -82,7 +82,7 @@ test("input replacement cannot publish the previous group receipt", { timeout: 3
 for (const mode of ["fail", "exit", "no-program", "missing-group"]) test(`group ${mode} remains retryable under the existing recovery owner`, { timeout: 30000 }, async t => {
   const x = await controlled(t, mode)
   await until(() => entered(x), "controlled attempt must enter")
-  await until(() => x.f.events().some(e => ["semantic.group.preparation.deferred", "semantic.group.preparation.complete"].includes(e.event)), "automatic attempt must settle")
+  await until(() => x.f.events().some(e => ["semantic.group.preparation.deferred", "semantic.group.preparation.complete", "semantic.group.preparation.inapplicable"].includes(e.event)), "automatic attempt must settle")
   assert.equal(x.f.events().filter(e => e.event === "semantic.group.preparation.complete").length, 0,
     "a missing Program or failed execution cannot become successful group preparation")
   if (mode === "no-program" || mode === "missing-group") {
@@ -91,7 +91,7 @@ for (const mode of ["fail", "exit", "no-program", "missing-group"]) test(`group 
     assert.deepEqual(report.result.readyCapabilities, [])
   }
   assert.deepEqual((await x.define()).result, x.expected)
-  assert.equal(attempts(x).filter(e => e.event === "returned").length, 1)
+  assert.equal(attempts(x).filter(e => e.event === "returned" && e.prepared === true).length, 1)
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, mode === "exit" ? 2 : 1)
 })
 
