@@ -189,7 +189,11 @@ export class WorkerProjectPreparation {
       const foreground = method !== "diagnose"
       await waitForTask(this.port.admitRecovery?.(foreground), signal)
       await this.wait(rootUri, foreground, signal)
-      if (foreground && expectedDocumentVersion !== null
+      // Closed-file navigation may already be covered by the prepared root.
+      // This hint skips eager work only; actual Worker coverage can still demand preparation.
+      const closedNavigation = diskDocument && this.prepared.get(rootUri)?.complete === true
+        && ["define", "typeDefinitions", "hover", "signatureHelp"].includes(method)
+      if (foreground && !closedNavigation && expectedDocumentVersion !== null
         && ["define", "typeDefinitions", "complete", "resolveCompletion", "hover", "signatureHelp"].includes(method)) {
         await this.groups.join(uri, expectedDocumentVersion, true, signal, consumer, diskDocument)
       }

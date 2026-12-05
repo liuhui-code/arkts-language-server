@@ -293,7 +293,9 @@ function invoke(
 ): Promise<unknown> {
   const signal = cancellationSignal(request.cancelCell)
   switch (request.method) {
-    case "prepareScope": return engine.prepareOpenGroup(document, signal, request.args.scope === "current" ? "current" : true)
+    case "prepareScope":
+      if (request.args.foreground !== true) assertBackgroundPreparationAvailable(rootUri)
+      return engine.prepareOpenGroup(document, signal, request.args.scope === "current" ? "current" : true)
     case "prepareDocument": return engine.prepareOpenGroup(document, signal)
     case "complete": return valueOf(engine.complete({
       document,

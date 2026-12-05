@@ -3,7 +3,7 @@ import { referencePressureAdmission } from "../../semantic/references/reference-
 import path from "node:path"
 import { hasSourceConfigurationFailure } from "../../project/semantic-unit-qualification.js"
 import { trimPreparedCompletion } from "./semantic-scope-preparation.js"
-import { hasPreparedOriginalOwner, preparedOriginalWorkspace } from "./prepared-original-owner.js"
+import { preparedOriginalWorkspace } from "./prepared-original-owner.js"
 import type { SemanticDefinitionCandidate, SemanticDocumentPosition } from "../protocol.js"
 import { SemanticGroups, requireSemanticPreparationGroup } from "./semantic-groups.js"
 import { hasOperationScope } from "./operation-scope-execution.js"
@@ -178,11 +178,11 @@ export class SemanticTypeEngineRegistry {
       && (this.options.interactiveSdkAmbientProfile ?? "full") === this.options.references.sdkAmbientProfile
   }
   hasSemanticGroups(rootPath: string | undefined): boolean { return rootPath !== undefined && this.groups.available({ rootPath }) }
-  hasPreparedOriginalScope(root: string | undefined, file: string | undefined): boolean { return hasPreparedOriginalOwner(root, file, this.coordinator, this.packageResolver, this.projectFileAccess) }
   hasOperationScopes(root: string | undefined, source?: string, requireSourceOwner = false): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root), source, requireSourceOwner) }
   prepareInteractive(workspace: SemanticWorkspaceView,
     membership: () => NonNullable<SemanticWorkspaceView["projectMembership"]>, interactive = true, requireGroup = false): SemanticTypeQueryContext {
-    const original = !requireGroup && preparedOriginalWorkspace(workspace, this.coordinator, this.packageResolver, this.projectFileAccess, membership)
+    const original = !requireGroup && !workspace.documents.some(document => document.overlay)
+      && preparedOriginalWorkspace(workspace, this.coordinator, this.packageResolver, this.projectFileAccess, membership)
     if (original) return this.prepare(original, undefined, interactive)
     const selected = this.groups.available(workspace) ? this.groups.select(workspace, membership()) : undefined
     const group = requireGroup ? requireSemanticPreparationGroup(selected) : selected

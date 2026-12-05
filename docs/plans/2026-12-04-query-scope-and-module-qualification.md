@@ -56,3 +56,6 @@ prepare真实执行默认1800秒，普通业务30秒、恢复窗口和3次预算
 2026-12-04后续：指定历史scale-index经只读占用核对后授权删除，空间恢复。已复验ENOENT及最后增补36/36；完整调用关系与扩大回归122/122。全量先发现partial当前文档范围/null版本/opaque workspace id边界，已按公开RED修复；失败轮次保留，未计为完成。
 
 Photos发现本轮新增global误纳模块根构建脚本并扩大Program入口的回归；已按sourceRoots/物理归属修复，不按文件名屏蔽，37/37回归通过。修复后两轮普通Photos24/24、独立诊断24/24，单Worker、输入未变；完全串行普通首次方法1746ms、重复388ms，编辑后首次1462ms，性能仍未达1秒。`full-final3`因实际失败及采样权限问题已中止，最终门禁待新候选重新执行，不提前声称通过。见[实施报告](../reports/2026-12-04-query-scope-and-module-qualification-implementation.md)。
+
+
+2026-12-05 pre-merge continuation: user-authorized final27/index and final32/index cleanup alone recovered3.41GiB;60891 parent evidence files unchanged, Photos36 preserved. Full14 exposed11 localMac assertion failures and was stopped with1927 completed PASS records, not a complete suite result. Broad-original selection is narrowed to disk-only navigation; strict open-group preparation and pending recertification intent across cold handoff restore local scope and freshness. Existing assertions stay unchanged; expanded full-file regressions and a fresh full gate remain required. PR125 stays draft. See dec05 integration report for failed attempts and final status.

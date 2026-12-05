@@ -7,13 +7,12 @@ import { SemanticGroupPreparationUnavailableError } from "../core/types/semantic
 
 /** The same synchronous admission/final proof window as an interactive query. */
 export function prepareOpenedGroup(document: DocumentSnapshot, signal: AbortSignal | undefined,
-  engines: Pick<SemanticTypeEngineRegistry, "hasSemanticGroups" | "hasOperationScopes"> & Partial<Pick<SemanticTypeEngineRegistry, "hasPreparedOriginalScope">>,
+  engines: Pick<SemanticTypeEngineRegistry, "hasSemanticGroups" | "hasOperationScopes">,
   prepare: () => Pick<SemanticTypeQueryContext, "prepareForQueries">, original = false): boolean {
   return withSynchronousInputPreparation(() => {
     checkpoint(signal)
     const root = toFilePath(document.workspaceId), file = toFilePath(document.uri)
     if (!root || !file || !original && (!engines.hasSemanticGroups(root) || !engines.hasOperationScopes(root, file, true))) return false
-    if (!original && engines.hasPreparedOriginalScope?.(root, file)) return false
     try { prepare().prepareForQueries() }
     catch (error) {
       if (!(error instanceof SemanticGroupPreparationUnavailableError) || error.reason !== "inapplicable") throw error

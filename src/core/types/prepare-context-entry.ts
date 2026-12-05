@@ -40,7 +40,7 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
     contextId !== path.resolve(workspace.rootPath) || port.reuse) ?? (resolutionChanged ? "resolution-generation-change" : undefined)
   const proof = port.admissions.begin(contextId, workspace.canonicalRootId ?? path.resolve(workspace.rootPath),
     previous, resetReason, port.checkpoint)
-  const refreshReadiness = resetReason !== "canonical-owner-change" && previous?.engine.hasReadinessRefreshIntent() === true
+  const refreshReadiness = resetReason !== "canonical-owner-change" && (previous?.engine.hasReadinessRefreshIntent() === true || port.admissions.hasRefreshIntent(contextId))
   if (resetReason) {
     if (resetReason === "canonical-owner-change") port.resolver.projectFor(workspace.rootPath).invalidate()
     if (!port.coordinator.remove(contextId, resetReason)) throw new SemanticInputUnavailableError()
@@ -64,6 +64,7 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
       durationMs: performance.now() - started, newEntry, resetReason: resetReason ?? null,
     })
     port.admissions.complete(contextId, proof)
+    port.admissions.consumeRefreshIntent(contextId)
     port.admissions.consumeConfiguration(previous)
     return { workspace, lease, entry, state }
   } catch (error) {

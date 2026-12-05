@@ -190,6 +190,7 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/lsp-document-lifecycle.test.mjs",
       "tests/lsp-production-index.test.mjs",
       "tests/semantic/original-scope-preparation.test.mjs",
+      "tests/semantic/background-scope-handoff.test.mjs",
       "tests/semantic/module-qualification.test.mjs",
       "tests/lsp-index-storage.test.mjs",
       "tests/lsp-index-versioned-maintenance.test.mjs",
