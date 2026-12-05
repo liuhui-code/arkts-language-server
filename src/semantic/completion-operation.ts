@@ -40,12 +40,15 @@ export function runCompletionResolveQuery(query: SemanticCompletionResolveQuery,
     roots !== undefined, ports.checkpoint)
   if (reusable) return { documentVersion: query.document.version, value: reusable }
   return withSynchronousInputPreparation(() => {
+    const context = !roots && ports.operationScoped() ? ports.prepare(query.document, query.position, false, "current", []) : undefined
+    const operationScoped = context?.engine.operationScoped ?? ports.operationScoped()
     const scope = completionResolvePreparation(query, roots, {
       projectRootProfile: ports.runtime.projectRootProfile,
       memberCompletionProjectRootProfile: ports.runtime.memberCompletionProjectRootProfile,
-      operationScoped: ports.operationScoped(),
-    }, ports.hasGroups, ports.membershipComplete)
-    const prepared = ports.prepare(query.document, query.position, scope.includeWorkspaceFiles, scope.projectRootProfile, scope.roots)
+      operationScoped,
+    }, () => operationScoped && ports.hasGroups(), ports.membershipComplete)
+    const prepared = context && !scope.includeWorkspaceFiles && scope.projectRootProfile === "current" && !scope.roots.length
+      ? context : ports.prepare(query.document, query.position, scope.includeWorkspaceFiles, scope.projectRootProfile, scope.roots)
     const item = prepared.engine.resolveCompletion(
       { ...prepared.position, allowSnippets: query.completionOptions?.snippets === true }, toLegacyCompletion(query.completion))
     return { documentVersion: query.document.version, value: toPublicCompletion(item, query.document.version) }
@@ -55,15 +58,19 @@ export function runCompletionResolveQuery(query: SemanticCompletionResolveQuery,
 function complete(query: SemanticQuery, ports: CompletionPorts): VersionedSemanticResult<SemanticCompletionList> {
   ports.checkpoint()
   ports.sync()
+  // Root metadata is a hint; only the prepared workspace owns projection.
+  // Reuse this actual context when the first batch uses the same current roots.
+  const context = ports.operationScoped() ? ports.prepare(query.document, query.position, false, "current", []) : undefined
+  const operationScoped = context?.engine.operationScoped ?? ports.operationScoped()
   const plan = completionQueryPlan(query, {
     projectRootProfile: ports.runtime.projectRootProfile, memberCompletionProjectRootProfile: ports.runtime.memberCompletionProjectRootProfile,
     autoImportProjectRootProfile: ports.runtime.autoImportProjectRootProfile, autoImportBatchRootLimit: ports.runtime.autoImportBatchRootLimit,
-    operationScoped: ports.operationScoped(),
-  }, ports.hasGroups,
+    operationScoped,
+  }, () => operationScoped && ports.hasGroups(),
     ports.membershipComplete)
   const prefix = completionPrefixContext(query.document.text, query.position).prefix
-  const metadata = ports.operationScoped() && !plan.memberAccess && !plan.discovery && Array.from(prefix).length >= 2
-    ? ports.prepare(query.document, query.position, false, "current", []).engine.completionRootSnapshot?.(prefix) : undefined
+  const metadata = operationScoped && !plan.memberAccess && !plan.discovery && Array.from(prefix).length >= 2
+    ? context?.engine.completionRootSnapshot?.(prefix) : undefined
   const autoImportBatches = plan.discovery ?? (metadata ? rootBatches(metadata.roots, ports.runtime.autoImportBatchRootLimit) : undefined)
   const preparation = metadata ? { ...plan.scope, includeWorkspaceFiles: false, projectRootProfile: "current" as const } : plan.scope
   const augmentation = metadata ? undefined : plan.augmentation
@@ -78,8 +85,8 @@ function complete(query: SemanticQuery, ports: CompletionPorts): VersionedSemant
     ports.checkpoint()
     if (metadata && !metadata.current()) throw new SemanticInputUnavailableError()
     const batch = batches[batchIndex]
-    const prepared = ports.prepare(query.document, query.position,
-      preparation.includeWorkspaceFiles, preparation.projectRootProfile, batch.roots)
+    const prepared = batchIndex === 0 && context && !preparation.includeWorkspaceFiles && preparation.projectRootProfile === "current" && !batch.roots.length
+      ? context : ports.prepare(query.document, query.position, preparation.includeWorkspaceFiles, preparation.projectRootProfile, batch.roots)
     if (metadata && !metadata.current()) throw new SemanticInputUnavailableError()
     const traceContext = autoImportBatches
       ? completionBatchTrace(query.document.workspaceId, batch, batchIndex, batches.length) : undefined

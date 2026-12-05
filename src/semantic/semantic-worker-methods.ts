@@ -23,6 +23,7 @@ export const SEMANTIC_WORKER_METHODS = Object.freeze([
   "incomingCalls",
   "semanticReadiness",
   "prepareDocument",
+  "prepareScope",
 ] as const)
 
 export type SemanticWorkerMethod = typeof SEMANTIC_WORKER_METHODS[number]

@@ -1,6 +1,6 @@
 import type { SemanticWorkspaceView } from "../workspace/document-store.js"
 import type { SemanticCoordinator } from "../../semantic/coordinator/semantic-coordinator.js"
-import { initialPreparationActive } from "../../semantic/coordinator/initial-preparation.js"
+import { initialPreparationActive, withDeferredInitialSdkExports } from "../../semantic/coordinator/initial-preparation.js"
 import type { SemanticGroups } from "./semantic-groups.js"
 import type { WorkspaceEngineEntry } from "./type-workspace-entry.js"
 import { runWithSemanticLease } from "./semantic-query-lease.js"
@@ -33,5 +33,9 @@ export function prepareInitialSemanticContexts(workspace: SemanticWorkspaceView,
     return
   }
   groups.prepareOperationWorkspace(workspace, profile, true)
-  if (initial) groups.prepareInitial(workspace, limit, group => { prepare(group.workspace, group.id); synchronize(group.id) })
+  if (initial) groups.prepareInitial(workspace, limit, group => {
+    if (group.workspace.semanticRootPaths?.length) {
+      prepare(group.workspace, group.id); synchronize(group.id)
+    } else withDeferredInitialSdkExports(() => prepare(group.workspace, group.id))
+  })
 }

@@ -2,9 +2,16 @@ import type { SemanticWorkerMethod } from "./worker-protocol.js"
 
 type RequestClass = "completion" | "foreground" | "interactive" | "diagnostic" | "global"
 
+/** Existing execution-budget contract, independent of queue priority. Complete
+ * searches keep their own bounded preparation/verifier and pressure admission. */
+export function usesGlobalRequestDeadline(method: SemanticWorkerMethod): boolean {
+  return method === "references" || method === "rename" || method === "incomingCalls"
+}
+
 /** Exhaustive: adding a method requires a scheduling decision, not an implicit FIFO default. */
 const REQUEST_CLASS = {
   prepareDocument: "interactive",
+  prepareScope: "foreground",
   complete: "completion",
   resolveCompletion: "completion",
   define: "foreground",

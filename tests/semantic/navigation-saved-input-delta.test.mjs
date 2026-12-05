@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
+import { observationRows, observationWindow } from "../support/semantic-observation-window.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
 for (const mode of ["overlay-only", "disk-only", "overlay-and-disk"]) test(
@@ -77,6 +78,7 @@ for (const notifyDisk of [true, false]) test(notifyDisk
   assert.equal((await query(main, "GlobalThing")).error, undefined)
   f.session.openDocument({ uri, version: 1, text: main })
   assert.equal((await query(main, "GlobalThing")).error, undefined)
+  const offset = observationRows(f, "graph-node-retention.jsonl").length
   fs.writeFileSync(file, "class CrossFact { fresh: number = 123 }\n")
   if (notifyDisk) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
     changes: [{ uri: f.uri(`${folder}/Unused35.ts`), type: 2 }] } })
@@ -95,8 +97,7 @@ for (const notifyDisk of [true, false]) test(notifyDisk
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Unused35.ts`), range: {
     start: { line: 0, character: 6 }, end: { line: 0, character: 15 } } }])
-  const row = fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8")
-    .trim().split("\n").map(JSON.parse).filter(row => row.method === "typeDefinitions").at(-1)
+  const row = await observationWindow(f, "graph-node-retention.jsonl", offset, "typeDefinitions")
   t.diagnostic(JSON.stringify({ notifyDisk, observed: row }))
   assert.ok(row.factPasses.length)
   for (const pass of row.factPasses) assert.deepEqual(pass.files?.slice().sort(),
@@ -150,13 +151,14 @@ test("a completed physical refresh before watch delivery preserves the complete 
       assert.equal(old.method, "diagnose")
       assert.deepEqual(old.factPasses, [], "old capture must be refused before updating source facts")
       assert.deepEqual(old.graphStates, [], "old capture cannot publish graph state")
+      const offset = rows().length
       f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
         changes: [{ uri: f.uri(`${folder}/Unused35.ts`), type: 2 }] } })
       const fresh = await f.session.request("textDocument/typeDefinition", params)
       assert.equal(fresh.error, undefined, JSON.stringify(fresh))
       assert.deepEqual(fresh.result, [{ uri: f.uri(`${folder}/Unused35.ts`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 6 + name.length } } }])
-      const observed = rows().filter(row => row.method === "typeDefinitions").at(-1)
+      const observed = await observationWindow(f, "graph-node-retention.jsonl", offset, "typeDefinitions")
       t.diagnostic(JSON.stringify({ paused, observed }))
       assert.ok(observed.factPasses.length)
       for (const pass of observed.factPasses) assert.deepEqual(pass.files?.slice().sort(),

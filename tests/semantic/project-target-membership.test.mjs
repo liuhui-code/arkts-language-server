@@ -36,6 +36,7 @@ test("opening and querying an inactive overlay does not add its globals to activ
     textDocument: { uri: inactiveUri }, position: { line: 0, character: 8 },
   })
   assert.equal(hover.error, undefined)
+  assert.match(hover.result.contents.value, /InactiveOnly/, "the inactive file's own symbol remains queryable")
   const items = await fixture.complete(session)
   assert.equal(items.some((item) => item.label === "InactiveOnly"), false)
 })

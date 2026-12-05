@@ -16,6 +16,7 @@ export class TypeScriptHostRoots {
   private combined: string[] | undefined
   private metadata: readonly string[] | undefined
   private program: WeakRef<ts.Program> | undefined
+  private coveredRoots: string[] | undefined
   private programVersion: string | undefined
   private snapshots = new WeakMap<ts.IScriptSnapshot, { path: string; stamp: string; version: string }>()
 
@@ -31,6 +32,11 @@ export class TypeScriptHostRoots {
   /** Owner-produced metadata; the compiler continues to receive its original ordered roots. */
   metadataNames(): readonly string[] {
     return this.metadata ??= normalizedSourcePaths(Object.freeze([...this.names()]))
+  }
+
+  requiresCompleteScope(): boolean { return this.complete }
+  coversOriginalScope(target: string): boolean {
+    return this.complete && this.semantic === undefined && this.coversCurrentRoots(target)
   }
 
   hasStableRoot(filePath: string): boolean {
@@ -66,8 +72,24 @@ export class TypeScriptHostRoots {
   }
 
   observeProgram(program: ts.Program | undefined, version: string): void {
-    if (this.program?.deref() !== program) this.program = program ? new WeakRef(program) : undefined
+    if (this.program?.deref() !== program) {
+      this.program = program ? new WeakRef(program) : undefined; this.coveredRoots = undefined
+    }
     this.programVersion = program ? version : undefined
+  }
+
+  /** Passive observation only: never calls LanguageService.getProgram or checker. */
+  coversCurrentRoots(target: string, projectedUpdate = false): boolean {
+    const program = this.program?.deref(), roots = this.names()
+    if (!program?.getSourceFile(target)) return false
+    // An operation proof already bounds newly derived roots. Keep its normal
+    // incremental synchronization; full-scope cold admission remains strict.
+    if (projectedUpdate) return true
+    if (this.coveredRoots !== roots) {
+      if (!roots.every(file => program.getSourceFile(file) !== undefined)) return false
+      this.coveredRoots = roots
+    }
+    return true
   }
 
   /** Only the actual offered snapshot, bracketed by equal full identities, can certify a promotion. */
@@ -94,7 +116,7 @@ export class TypeScriptHostRoots {
   }
 
   forgetProgram(): void {
-    this.program = undefined; this.programVersion = undefined; this.snapshots = new WeakMap()
+    this.coveredRoots = undefined; this.program = undefined; this.programVersion = undefined; this.snapshots = new WeakMap()
   }
 
   clear(): void {

@@ -6,10 +6,11 @@ import { pathToFileURL } from "node:url"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-for (const configured of [false, true]) {
+for (const configured of [false, true, "current"]) {
   test(`repeated SDK imports retain query-owned candidate evidence and negative priority proofs (configured=${configured})`,
     { timeout: 30_000 }, async t => {
       const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
+        ARKTS_INTERACTIVE_PROJECT_ROOT_PROFILE: configured === "current" ? "current" : undefined,
         NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/sdk-module-candidate-observation.cjs"))}` })
       const api = path.join(f.sdk, "ets/api"), fallback = path.join(f.sdk, "js/api")
       fs.mkdirSync(api, { recursive: true }); fs.mkdirSync(fallback, { recursive: true })
@@ -47,6 +48,18 @@ for (const configured of [false, true]) {
         `same SDK candidate must not be reprobed for every importer (${positive.length})`)
       assert.ok(negative.length > 0 && negative.length <= (configured ? 4 : 2),
         `the original higher-priority absence is witnessed once per query (${negative.length})`)
+      if (configured === "current") {
+        const text = source.trimEnd() + ".va\n"
+        f.session.openDocument({ uri: params.textDocument.uri, version: 1, text })
+        const completion = await f.session.request("textDocument/completion", { textDocument: params.textDocument,
+          position: { line: 1, character: text.split("\n")[1].length } })
+        assert.equal(completion.error, undefined, JSON.stringify(completion))
+        const item = completion.result.items.find(item => item.label === "value")
+        assert.ok(item, "current-profile member completion remains available after an overlay edit")
+        const details = await f.session.request("completionItem/resolve", item)
+        assert.equal(details.error, undefined, JSON.stringify(details))
+        assert.match(details.result.detail ?? "", /number/)
+      }
       // JS fallback must retain the original negative ETS priority evidence.
       fs.writeFileSync(path.join(api, "@ohos.shared.d.ts"), "export declare class Model { changed: string }\n")
       const changed = await f.session.request("textDocument/definition", params)

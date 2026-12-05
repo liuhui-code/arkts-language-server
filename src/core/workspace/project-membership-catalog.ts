@@ -47,7 +47,7 @@ export function scanProjectMembership(rootPath: string, overlays: readonly strin
   if (!enumerate && previous?.completeProof?.current(previous, overlays, control)) return previous
   const model = resolver.projectFor(resolvedRoot)
   const managedGeneration = managedSources?.generation
-  const eligibility = createProjectSourceEligibility(model, () => control.checkpoint())
+  const eligibility = createProjectSourceEligibility(model, () => control.checkpoint(), true)
   const namespaces = enumerate ? undefined : new WorkspaceNamespaceWitness(maxPathBytes)
   const managed = managedSources?.view(resolvedRoot)
   const includes = (source: string, directory: boolean, physical?: string) =>

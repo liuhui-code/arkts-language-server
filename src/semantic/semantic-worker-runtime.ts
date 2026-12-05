@@ -10,6 +10,7 @@ import { SingleRootProjectResolver } from "../project/single-root-project-resolv
 import { OhosTypeScriptSemanticEngine } from "./backends/ohos-typescript/engine.js"
 import { enableSharedSdkRetention } from "./backends/ohos-typescript/registry-pool.js"
 import { observeCompilerOwnershipFailure } from "./backends/ohos-typescript/compiler-resource-lifetime.js"
+import { releasePreparedContexts, releaseEndedPreparations, assertBackgroundPreparationAvailable } from "../core/types/prepared-scope-residency.js"
 import { ownershipFaultEvent } from "./semantic-worker-fault.js"
 import { workerRequestErrorCode } from "./semantic-worker-request-error.js"
 import { createSemanticRuntimeMetricsRecorder } from "./coordinator/metrics.js"
@@ -23,7 +24,7 @@ import { SemanticCancellationScope, cancellationSignal } from "./semantic-cancel
 import { isInteractiveSemanticWorkerMethod } from "./semantic-request-lanes.js"
 import { traceSemanticWorkerDispatch } from "./semantic-worker-queue-trace.js"
 import { workerRequestDocument } from "./semantic-worker-disk-source.js"
-import { isWorkerControl, pressureWorkerRecycleEnabled, requireParentPort,
+import { isWorkerControl, isMutationLike, pressureWorkerRecycleEnabled, requireParentPort,
   type WorkerControl } from "./semantic-worker-runtime-control.js"
 import {
   SEMANTIC_WORKER_PROTOCOL_VERSION,
@@ -178,6 +179,7 @@ function failRuntime(error: unknown): void {
 }
 
 function applyControl(control: Exclude<WorkerControl, { readonly control: "shutdown" }>): void {
+  releaseEndedPreparations()
   if (control.control === "registerRoot") {
     roots.set(control.epoch, control.rootUri)
     configuredRoots.add(control.rootUri)
@@ -291,6 +293,9 @@ function invoke(
 ): Promise<unknown> {
   const signal = cancellationSignal(request.cancelCell)
   switch (request.method) {
+    case "prepareScope":
+      if (request.args.foreground !== true) assertBackgroundPreparationAvailable(rootUri)
+      return engine.prepareOpenGroup(document, signal, request.args.scope === "current" ? "current" : true)
     case "prepareDocument": return engine.prepareOpenGroup(document, signal)
     case "complete": return valueOf(engine.complete({
       document,
@@ -338,7 +343,7 @@ function invoke(
     case "foldingRanges": return valueOf(engine.foldingRanges({ document, ...request.args, signal }))
     case "formatDocument": return valueOf(engine.formatDocument({ document, options: request.args.options, signal }))
     case "documentSymbols": return valueOf(engine.documentSymbols({ document, signal }))
-    case "diagnose": return diagnose(document, signal)
+    case "diagnose": assertBackgroundPreparationAvailable(rootUri); return diagnose(document, signal)
     case "codeActions": return valueOf(engine.codeActions({ document, range: request.args.range, signal }))
     case "resolveCodeAction": return valueOf(engine.resolveCodeAction({
       document,
@@ -458,6 +463,7 @@ function readMemoryPressure(): SemanticMemoryLevel {
 
 function sampleMemory(): void {
   if (disposed) return
+  releaseEndedPreparations()
   const memory = process.memoryUsage()
   const before = engine.runtimeStats()
   runtimeMetrics.sample(memory, { semanticWorkerCount: 1, ...before })
@@ -488,10 +494,6 @@ function postLog(
 function dispose(): void {
   if (disposed) return
   disposed = true
-  clearInterval(sampleTimer)
+  clearInterval(sampleTimer); releasePreparedContexts()
   try { engine.dispose() } finally { stopOwnershipObservation(); stopVerifierFaultObservation() }
-}
-
-function isMutationLike(value: unknown): boolean {
-  return value !== null && typeof value === "object" && "revision" in value
 }

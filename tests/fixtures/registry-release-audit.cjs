@@ -31,6 +31,7 @@ if (wt.isMainThread) {
       let fault
       try { fault = JSON.parse(fs.readFileSync(control, "utf8")) } catch {}
       if (!(fault?.remaining > 0) || !project.has(args[0])) return release.apply(this, args)
+      if (fault.file && project.get(args[0]).physical !== fs.realpathSync(fault.file)) return release.apply(this, args)
       fs.writeFileSync(control, JSON.stringify({ ...fault, remaining: fault.remaining - 1 }))
       const refs = () => registry.getLanguageServiceRefCounts(args[0], project.get(args[0]).kind)
         .reduce((sum, [, count]) => sum + (count ?? 0), 0)

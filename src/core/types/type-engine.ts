@@ -1,7 +1,9 @@
 import { tryRetainedLexicalReference } from "./retained-lexical-reference.js"
 import { referencePressureAdmission } from "../../semantic/references/reference-pressure-admission.js"
 import path from "node:path"
-
+import { hasSourceConfigurationFailure } from "../../project/semantic-unit-qualification.js"
+import { trimPreparedCompletion } from "./semantic-scope-preparation.js"
+import { preparedOriginalWorkspace } from "./prepared-original-owner.js"
 import type { SemanticDefinitionCandidate, SemanticDocumentPosition } from "../protocol.js"
 import { SemanticGroups, requireSemanticPreparationGroup } from "./semantic-groups.js"
 import { hasOperationScope } from "./operation-scope-execution.js"
@@ -18,7 +20,7 @@ import { canonicalTypeEngineOwner, typeContextResetReason } from "./type-context
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
 import { traceCompilerQuery, traceImplementationQuery, traceReferenceQuery, traceSemanticQuery } from "./compiler-query-timing.js"
 import { runWithSemanticLease } from "./semantic-query-lease.js"
-import { createWorkspaceEngineEntry, updateWorkspaceEngineEntry, runPreparedSemanticQuery, queryWorkspaceReadiness, type WorkspaceEngineEntry } from "./type-workspace-entry.js"
+import { createWorkspaceEngineEntry, updateWorkspaceEngineEntry, runPreparedSemanticQuery, queryWorkspaceReadiness, prepareCompilerQueries, type WorkspaceEngineEntry } from "./type-workspace-entry.js"
 import {
   TypeScriptLanguageServiceEngine,
   type TypeScriptLanguageServiceEngineOptions,
@@ -38,7 +40,6 @@ import { isConstructorModuleCurrent } from "../../semantic/references/reference-
 import type { TransientSemanticWorkerObserver } from "../../semantic/transient-worker-lifecycle.js"
 import { SourceResetAdmissions } from "./source-reset-admission.js"
 import { admitContextResolution, prepareContextEntry } from "./prepare-context-entry.js"
-
 export type {
   SemanticTypeStatus,
   SemanticTypeEngineState,
@@ -69,7 +70,6 @@ export class SemanticTypeEngineRegistry {
   private projectConfiguration: unknown
   private memoryLevel: SemanticMemoryLevel = "level0"
   private referencePressureEpoch = 0
-
   prepareReferenceAnchor(
     workspace: SemanticWorkspaceView,
     position: SemanticDocumentPosition,
@@ -103,7 +103,6 @@ export class SemanticTypeEngineRegistry {
   private referenceWorkerOptions(): ReferenceBatchWorkerOptions {
     return referenceWorkerOptions(this.referenceVerifier, this.projectConfiguration, this.sdkConfiguration, this.options)
   }
-
   constructor(
     private readonly packageResolver = new LocalPackageResolver(),
     private readonly onSdkSelected?: TypeScriptLanguageServiceEngineOptions["onSdkSelected"],
@@ -178,12 +177,13 @@ export class SemanticTypeEngineRegistry {
     return this.options.references?.anchorReuse === true
       && (this.options.interactiveSdkAmbientProfile ?? "full") === this.options.references.sdkAmbientProfile
   }
-  hasSemanticGroups(rootPath: string | undefined): boolean {
-    return rootPath !== undefined && this.groups.available({ rootPath })
-  }
+  hasSemanticGroups(rootPath: string | undefined): boolean { return rootPath !== undefined && this.groups.available({ rootPath }) }
   hasOperationScopes(root: string | undefined, source?: string, requireSourceOwner = false): boolean { return root !== undefined && this.groups.hasOperationScopes(canonicalTypeEngineOwner(root), source, requireSourceOwner) }
   prepareInteractive(workspace: SemanticWorkspaceView,
     membership: () => NonNullable<SemanticWorkspaceView["projectMembership"]>, interactive = true, requireGroup = false): SemanticTypeQueryContext {
+    const original = !requireGroup && !workspace.documents.some(document => document.overlay)
+      && preparedOriginalWorkspace(workspace, this.coordinator, this.packageResolver, this.projectFileAccess, membership)
+    if (original) return this.prepare(original, undefined, interactive)
     const selected = this.groups.available(workspace) ? this.groups.select(workspace, membership()) : undefined
     const group = requireGroup ? requireSemanticPreparationGroup(selected) : selected
     return group && (interactive || requireGroup || this.coordinator.peek(group.id))
@@ -209,14 +209,14 @@ export class SemanticTypeEngineRegistry {
     lease.release()
     const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness: boolean | "query-inputs" = semanticWork, allowFullScopeFallback = true): Result => (
       runWithSemanticLease(this.coordinator, rootPath, current => runPreparedSemanticQuery(current, workspace, run, certifyReadiness,
-        this.options.references?.trace || process.env.ARKTS_SEMANTIC_QUEUE_TRACE === "1" ? this.options.onReferenceTrace : undefined, referenceCheckpoint(this.options.hostCancellationToken), this.projectFileAccess, allowFullScopeFallback), semanticWork && this.options.references?.l01RearmTrim === true,
-        semanticWork && this.options.references?.l03CostAwareEviction === true, promoteRecency)
+        this.options.references?.trace || process.env.ARKTS_SEMANTIC_QUEUE_TRACE === "1" ? this.options.onReferenceTrace : undefined, referenceCheckpoint(this.options.hostCancellationToken), this.projectFileAccess, allowFullScopeFallback, semanticWork), semanticWork && this.options.references?.l01RearmTrim === true,
+        semanticWork && this.options.references?.l03CostAwareEviction === true, promoteRecency, current => ({ owner: current.engine, target: workspace.state.path, root: workspace.rootPath }))
     )
     const traced = <Result extends { readonly status: string }>(current: WorkspaceEngineEntry, kind: string, query: () => Result): Result =>
       traceSemanticQuery(kind, query, () => current.engine.programFileStats(), this.options.references?.trace ? this.options.onReferenceTrace : undefined)
     return {
-      prepareForQueries: () => withLease(current => { if (!current.engine.measureCompilerReadiness().compilerAvailable) throw new SemanticInputUnavailableError() }, true, "query-inputs"),
-      state, completionRootSnapshot: prefix => this.groups.completionRoots(workspace, prefix),
+      prepareForQueries: () => withLease(current => prepareCompilerQueries(current.engine, workspace.state.path, this.options.references?.trace ? this.options.onReferenceTrace : undefined), true, "query-inputs"),
+      state, operationScoped: hasOperationScope(workspace), completionRootSnapshot: prefix => this.groups.completionRoots(workspace, prefix),
       complete: (position, traceContext) => withLease((current) => {
         const arkui = sourceContent && scope.status !== "unavailable"
           ? current.arkui.complete(position, sourceContent)
@@ -238,7 +238,7 @@ export class SemanticTypeEngineRegistry {
         return completion
       }, true, "query-inputs"),
       trimCompletion: (traceContext) => withLease((current) => {
-        current.engine.trim()
+        trimPreparedCompletion(current.engine)
         if (this.options.references?.trace) {
           const memory = process.memoryUsage()
           this.options.onReferenceTrace?.("completion.batch.trim", {
@@ -287,7 +287,7 @@ export class SemanticTypeEngineRegistry {
       usages: (position) => withLease(current => current.engine.usages(position)),
       diagnostics: (position) => withLease((current) => {
         const diagnostics = mergeDiagnostics(
-          current.engine.diagnostics(position),
+          hasSourceConfigurationFailure(scope) ? [] : current.engine.diagnostics(position),
           scope.status === "unavailable"
             ? [{
                 source: "language", severity: "error", code: "arkts.project.configuration",
@@ -300,14 +300,14 @@ export class SemanticTypeEngineRegistry {
         if (this.options.references?.trace) {
           const memory = process.memoryUsage()
           this.options.onReferenceTrace?.("diagnostics.program.complete", {
-            ...current.engine.programFileStats(), diagnostics: diagnostics.length,
+            ...(!hasSourceConfigurationFailure(scope) ? current.engine.programFileStats() : {}), diagnostics: diagnostics.length,
             documentVersion: position.documentVersion, memoryLevel: this.memoryLevel,
             rss: memory.rss,
             heapUsed: memory.heapUsed,
           })
         }
         return diagnostics
-      }, true, false),
+      }, !hasSourceConfigurationFailure(scope), false),
       codeActions: (position, range) => withLease(current => current.engine.codeActions(position, range)),
       resolveCodeAction: (position, range, fingerprint) => (
         withLease(current => current.engine.resolveCodeAction(position, range, fingerprint))

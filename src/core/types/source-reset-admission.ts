@@ -11,9 +11,12 @@ import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
 export class SourceResetAdmissions {
   private readonly pending = new Map<string, { root: string; proof: RetainedConfigurationProof }>()
   private configured = new WeakSet<WorkspaceEngineEntry>()
+  private readonly refreshIntent = new Map<string, string>()
 
   begin(contextId: string, root: string, previous: WorkspaceEngineEntry | undefined,
     reason: string | undefined, checkpoint: () => void): RetainedConfigurationProof | undefined {
+    if (reason === "canonical-owner-change") this.refreshIntent.delete(contextId)
+    else if (reason && previous?.engine.hasReadinessRefreshIntent()) this.refreshIntent.set(contextId, root)
     let retained = this.pending.get(contextId)
     if (previous && this.configured.has(previous)) {
       this.complete(contextId, retained?.proof)
@@ -33,6 +36,8 @@ export class SourceResetAdmissions {
   }
 
   hasPending(contextId: string): boolean { return this.pending.has(contextId) }
+  hasRefreshIntent(contextId: string): boolean { return this.refreshIntent.has(contextId) }
+  consumeRefreshIntent(contextId: string): void { this.refreshIntent.delete(contextId) }
 
   assertCurrent(proof: RetainedConfigurationProof | undefined, checkpoint: () => void): void {
     if (proof && !proof.current(checkpoint)) throw new SemanticInputUnavailableError()
@@ -50,6 +55,7 @@ export class SourceResetAdmissions {
     coordinator.forEachContext((entry, id) => {
       if (entry.ownerId === root || id === lexical) this.configured.add(entry)
     })
+    for (const [id, owner] of this.refreshIntent) if (owner === root || owner === lexical) this.refreshIntent.delete(id)
     for (const [id, retained] of this.pending) {
       if (retained.root === root || retained.root === lexical) this.complete(id, retained.proof)
     }
@@ -59,5 +65,5 @@ export class SourceResetAdmissions {
 
   consumeConfiguration(entry: WorkspaceEngineEntry | undefined): void { if (entry) this.configured.delete(entry) }
 
-  clear(): void { this.pending.clear(); this.configured = new WeakSet() }
+  clear(): void { this.pending.clear(); this.refreshIntent.clear(); this.configured = new WeakSet() }
 }

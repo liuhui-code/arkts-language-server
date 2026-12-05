@@ -1,3 +1,4 @@
+import { assertPreparedSemanticScope, UNPROVEN_GLOBAL_INPUTS, SEMANTIC_GROUP_OWNER } from "./semantic-scope-preparation.js"
 import { ArkUIResourceLanguageProvider } from "../arkui/resource-language-provider.js"
 import type { LocalPackageResolver } from "../sdk/local-package-resolver.js"
 import type { ProjectFileAccessPort, SemanticWorkspaceView } from "../workspace/document-store.js"
@@ -14,8 +15,10 @@ import type { SemanticCoordinator, SemanticMemoryLevel } from "../../semantic/co
 import { runWithSemanticLease } from "./semantic-query-lease.js"
 import { assertCurrentWorkspaceSources } from "./typescript-workspace-source-fence.js"
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
-import { assertCurrentOperationScope, withOperationScope, fullOperationScope } from "./operation-scope-execution.js"
+import { assertCurrentOperationScope, withOperationScope, fullOperationScope, OPERATION_SCOPE, type ScopedWorkspace } from "./operation-scope-execution.js"
 import { WORKSPACE_MEMBERSHIP_PROOF } from "../workspace/semantic-workspace-view.js"
+import { traceCompilerQuery } from "./compiler-query-timing.js"
+import { assertPreparedSourceDeliveries } from "../../project/request-input-validation.js"
 
 export interface WorkspaceEngineEntry extends SemanticManagedContext {
   engine: TypeScriptLanguageServiceEngine
@@ -83,14 +86,18 @@ export function queryWorkspaceReadiness(coordinator: SemanticCoordinator<Workspa
 export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
   workspace: SemanticWorkspaceView, run: (entry: WorkspaceEngineEntry) => Result,
   certifyReadiness: boolean | "query-inputs", trace?: ReadinessTrace, checkpoint: () => void = () => {}, access?: ProjectFileAccessPort,
-  allowFullScopeFallback = true): Result {
+  allowFullScopeFallback = true, semanticWork = certifyReadiness !== false): Result {
   const execute = (view: SemanticWorkspaceView): Result => withOperationScope(view, () => {
+    const qualification = view as SemanticWorkspaceView & { [UNPROVEN_GLOBAL_INPUTS]?: boolean; [SEMANTIC_GROUP_OWNER]?: string }
+    const proof = (view as ScopedWorkspace)[OPERATION_SCOPE], group = qualification[SEMANTIC_GROUP_OWNER]
+    // Complete discovery is not a full compiler scope: explicit current-root
+    // models retain their existing incremental semantics without a group owner.
+    const current = !proof && !group && view.semanticRootPaths !== undefined
+    if (certifyReadiness && qualification[UNPROVEN_GLOBAL_INPUTS]) throw new SemanticInputUnavailableError()
+    if (semanticWork) assertPreparedSemanticScope(() => entry.engine.coversPreparedScope(view.state.path, proof?.projected === true || current), group ? "group" : current ? "current" : entry.engine.requiresCompleteScope() ? "original" : "current", entry.engine, proof?.projected ? group : current ? "current" : undefined, () => { assertPreparedInputFence(entry, view, checkpoint, access); assertPreparedSourceDeliveries() })
     const result = run(entry)
     if (certifyReadiness) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
-    assertCurrentWorkspaceSources(view, checkpoint, access)
-    entry.engine.assertResultInputs(result, checkpoint)
-    assertCurrentOperationScope(view, entry.engine.projectSyntaxProfile().options)
-    if (view[WORKSPACE_MEMBERSHIP_PROOF]?.() === false) throw new SemanticInputUnavailableError()
+    assertPreparedInputFence(entry, view, checkpoint, access, result)
     return result
   })
   return entry.engine.withRequestModuleResolution(() => {
@@ -104,6 +111,24 @@ export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
       return execute(full)
     }
   })
+}
+
+/** A typed miss is a continuation of the original request, not an input reset. */
+function assertPreparedInputFence(entry: WorkspaceEngineEntry, view: SemanticWorkspaceView,
+  checkpoint: () => void, access?: ProjectFileAccessPort, result?: unknown): void {
+  assertCurrentWorkspaceSources(view, checkpoint, access)
+  entry.engine.assertResultInputs(result, checkpoint)
+  assertCurrentOperationScope(view, entry.engine.projectSyntaxProfile().options)
+  if (view[WORKSPACE_MEMBERSHIP_PROOF]?.() === false) throw new SemanticInputUnavailableError()
+}
+
+/** Observe the actual build before later certification can clear compiler events. */
+export function prepareCompilerQueries(engine: TypeScriptLanguageServiceEngine, target: string, trace?: ReadinessTrace): void {
+  const { result, timing } = traceCompilerQuery(() => engine.measureCompilerReadiness(), true)
+  if (!result.compilerAvailable || !engine.coversPreparedScope(target)) throw new SemanticInputUnavailableError()
+  try { trace?.("semantic.preparation.compiler.complete", { ...timing!, createProgramMs: result.createProgramMs,
+    createProgramEvents: result.createProgramEvents, otherDefinitionMs: Math.max(0, (timing?.durationMs ?? 0) - result.createProgramMs), target }) }
+  catch { /* Optional attribution cannot alter preparation. */ }
 }
 
 /** Includes readiness input construction, afterQuery and final current-proof admission. */

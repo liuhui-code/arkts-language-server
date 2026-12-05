@@ -25,11 +25,17 @@ for (const owned of [false, true]) test(`final configuration ${owned ? "owned sc
     const rows = fs.readFileSync(path.join(f.directory, "final-configuration-handoff.jsonl"), "utf8")
       .trim().split("\n").map(JSON.parse)
     t.diagnostic(JSON.stringify(rows))
-    const initialization = rows.filter(row => row.method !== "typeDefinitions" && row.finalCalls === 96)
+    const initialization = rows.filter(row => row.method === "semanticReadiness" && row.finalCalls === 96)
     assert.ok(initialization.length > 0, "standalone preparation must actually exercise the qualified handoff")
     for (const row of initialization) {
       assert.equal(row.eligible, 96)
       assert.equal(row.leafReads, 96, "the original completed first side is shared, the later raw side remains")
+    }
+    const groupPreparation = rows.filter(row => row.method === "prepareDocument" && row.finalCalls === 96)
+    assert.equal(groupPreparation.length, 1, "the actual group handoff remains separately observable")
+    for (const row of groupPreparation) {
+      assert.equal(row.eligible, owned ? 96 : 0)
+      assert.equal(row.leafReads, owned ? 96 : 192)
     }
     const queries = rows.filter(row => row.method === "typeDefinitions")
     assert.equal(queries.length, 2)

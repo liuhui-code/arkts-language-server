@@ -1,3 +1,6 @@
+import { isPotentialSemanticGlobal } from "../../project/semantic-global-source.js"
+import { UNPROVEN_GLOBAL_INPUTS, SEMANTIC_GROUP_OWNER } from "./semantic-scope-preparation.js"
+import { qualifiedSemanticUnit, qualifiedSourceUnit, hasUnselectedConfiguredTarget } from "../../project/semantic-unit-qualification.js"
 import path from "node:path"
 import type { LocalPackageResolver } from "../sdk/local-package-resolver.js"
 import type { SemanticWorkspaceView, ProjectMembershipSnapshot } from "../workspace/document-store.js"
@@ -6,7 +9,7 @@ import { initialPreparationActive, initialPreparationCheckpoint } from "../../se
 import { hasOperationScope } from "./operation-scope-execution.js"
 import type { ProjectFileAccessPort } from "../workspace/document-store.js"
 import { ProjectOperationScopes, type ProjectSyntaxProfile } from "./project-operation-scopes.js"
-import { resolvedPathIdentity } from "../../project/path-identity.js"
+import { resolvedPathIdentity, sameResolvedPath } from "../../project/path-identity.js"
 import { containsResolvedPath } from "../../project/resolved-path-containment.js"
 import { scopePathMetadata } from "./scope-path-metadata.js"
 
@@ -33,6 +36,7 @@ export class SemanticGroups {
   private roots = new WeakMap<HarmonySemanticGraph, {
     readonly canonicalRootId: string
     readonly membershipPaths: readonly string[]
+    readonly globalPaths: readonly string[] | undefined
     readonly groups: readonly GroupRoots[]
   }>()
   constructor(private readonly resolver: LocalPackageResolver, private readonly access?: ProjectFileAccessPort) {}
@@ -49,7 +53,7 @@ export class SemanticGroups {
     if (!owner) return false
     if (!sourcePath || !owner.requireGroupOwner && !requireSourceOwner) return true
     const model = this.resolver.projectFor(owner.rootPath), source = model.resolveSourceScope(sourcePath)
-    return source.scope.status === "ready" && source.physicalPath !== undefined
+    return qualifiedSourceUnit(model, sourcePath) !== undefined && source.physicalPath !== undefined
       && model.physicalSourceRootsFor(source.scope).some(root => containsResolvedPath(root, source.physicalPath!))
   }
   isScan(id: string): boolean { return this.scanRoots.has(id) }
@@ -58,18 +62,12 @@ export class SemanticGroups {
   prepareOperationWorkspace(workspace: SemanticWorkspaceView, profile: () => ProjectSyntaxProfile, requireGroupOwner: boolean): void {
     if (!this.available(workspace)) return
     const key = resolvedPathIdentity(workspace.canonicalRootId)
-    // A full-SDK group with at most one root cannot omit anything from a
-    // query rooted there. Keep its ordinary warm owner instead of constructing
-    // an SDK Program and dependency catalog solely to reproduce that scope.
-    if (requireGroupOwner && !this.all(workspace).some(group => group.workspace.semanticRootPaths!.length > 1)) {
-      this.pendingScopes.delete(key)
-      return
-    }
     const scopes = ProjectOperationScopes.create(workspace, profile(), this.access, () => this.resolver.generation,
       this.pendingScopes.get(key), draft => this.pendingScopes.set(key, draft))
     if (scopes) {
       // Pure membership classification is useful even with partial SDK coverage.
       // This creates no project Program and grants no additional capabilities.
+      this.operationScopes.set(key, { scopes, rootPath: workspace.rootPath, requireGroupOwner })
       const groups = this.all(workspace)
       if (initialPreparationActive()) for (const group of groups) {
         initialPreparationCheckpoint()
@@ -84,13 +82,31 @@ export class SemanticGroups {
     // full compiler scope; they cannot authorize a projected operation scope.
     if (!workspace.canonicalRootId) return workspace
     const owner = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))
-    if (owner?.requireGroupOwner && !this.owners.has(contextId)) return workspace
     const scopes = owner?.scopes
+    const model = this.resolver.projectFor(workspace.rootPath), graph = model.semanticGraph()
+    // A known module with no selected target has no legal original model. Its
+    // namespace candidates must not become mutually exclusive global inputs.
+    // Explicit document-local models and SDK-only preparation keep their scope.
+    if (!graph.complete && workspace.semanticRootPaths === undefined) {
+      if (hasUnselectedConfiguredTarget(model, workspace.state.path))
+        return { ...workspace, [UNPROVEN_GLOBAL_INPUTS]: true } as SemanticWorkspaceView
+    }
+    if (scopes && !graph.complete) {
+      const globals = scopes.globalSourcePaths(workspace).filter(file => isPotentialSemanticGlobal(model, file)).map(file => model.scopeFor(file))
+      // Closure qualification gates projection, not the legal original model.
+      // Retain its actual global inputs when their selected target is known;
+      // unresolved imports still keep graph/global-search qualification partial.
+      if (globals.some(scope => scope.status !== "ready" || !graph.units.some(unit => scope.moduleRoot
+        && sameResolvedPath(unit.moduleRoot, scope.moduleRoot) && unit.identity.target === scope.targetName)))
+        return { ...workspace, [UNPROVEN_GLOBAL_INPUTS]: true } as SemanticWorkspaceView
+    }
+    if (owner?.requireGroupOwner && !this.owners.has(contextId)) return workspace
     if (!scopes || !workspace.semanticRootPaths?.length || hasOperationScope(workspace)) return workspace
     const membership = workspace.projectMembership ?? this.access?.membershipFor?.(workspace.rootPath)
     if (!membership) return workspace
-    const scope = this.resolver.projectFor(workspace.rootPath).scopeFor(workspace.state.path)
-    const group = this.all({ ...workspace, projectMembership: membership }).find(candidate => candidate.moduleRoot === scope.moduleRoot)
+    const unit = qualifiedSourceUnit(this.resolver.projectFor(workspace.rootPath), workspace.state.path)
+    if (!unit) return workspace
+    const group = this.all({ ...workspace, projectMembership: membership }).find(candidate => candidate.moduleRoot === unit.moduleRoot)
     return group ? scopes.project({ ...workspace, projectMembership: membership }, group.workspace.semanticRootPaths!, workspace.semanticRootPaths, group.id) : workspace
   }
 
@@ -110,15 +126,20 @@ export class SemanticGroups {
 
   available(workspace: Pick<SemanticWorkspaceView, "rootPath">): boolean {
     const graph = this.resolver.projectFor(workspace.rootPath).semanticGraph()
-    return graph.status === "ready" && graph.complete
+    return graph.status === "ready" && graph.units.length > 0
   }
 
   select(workspace: SemanticWorkspaceView, membership: ProjectMembershipSnapshot): SemanticGroup | undefined {
-    const scope = this.resolver.projectFor(workspace.rootPath).scopeFor(workspace.state.path)
-    const group = this.all({ ...workspace, projectMembership: membership }).find(group => group.moduleRoot === scope.moduleRoot)
+    const unit = qualifiedSourceUnit(this.resolver.projectFor(workspace.rootPath), workspace.state.path)
+    if (!unit) return undefined
     const scopes = this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))?.scopes
-    if (!group || !scopes) return group
-    return { ...group, workspace: scopes.project(group.workspace, group.workspace.semanticRootPaths!,
+    const view = { ...workspace, projectMembership: membership }
+    // A formerly complete owner cannot qualify a partial catalog. Leave the
+    // existing local-model path available instead of observing a forbidden group.
+    const observation = membership.status === "complete" ? scopes?.observe(view) : undefined
+    const group = this.all(view, observation?.globals).find(group => group.moduleRoot === unit.moduleRoot)
+    if (!group || !observation) return group
+    return { ...group, workspace: observation.project(group.workspace, group.workspace.semanticRootPaths!,
       [workspace.state.path, ...(workspace.semanticRootPaths ?? []),
         ...workspace.documents.filter(document => document.overlay).map(document => document.path)], group.id) }
   }
@@ -137,24 +158,25 @@ export class SemanticGroups {
     }
   }
 
-  all(workspace: SemanticWorkspaceView): SemanticGroup[] {
+  all(workspace: SemanticWorkspaceView, observedGlobals?: readonly string[]): SemanticGroup[] {
     const root = this.root(workspace)
     const graph = this.resolver.projectFor(root).semanticGraph()
     const membership = workspace.projectMembership
-    if (!membership || membership.status !== "complete" || !graph.complete || graph.status !== "ready") return []
+    if (!membership || membership.status !== "complete" || graph.status !== "ready") return []
+    const globalPaths = observedGlobals ?? this.operationScopes.get(resolvedPathIdentity(workspace.canonicalRootId))?.scopes.globalSourcePaths(workspace)
     const cached = this.roots.get(graph)
-    const unchanged = cached?.canonicalRootId === workspace.canonicalRootId
+    const unchanged = cached?.globalPaths === globalPaths && cached?.canonicalRootId === workspace.canonicalRootId
       && cached.membershipPaths.length === membership.paths.length
       && cached.membershipPaths.every((file, index) => file === membership.paths[index])
-    const groups = unchanged ? cached.groups : this.discover(workspace, graph)
+    const groups = unchanged ? cached.groups : this.discover(workspace, graph, globalPaths)
     if (!unchanged) this.roots.set(graph, {
-      canonicalRootId: workspace.canonicalRootId, membershipPaths: membership.paths, groups,
+      canonicalRootId: workspace.canonicalRootId, membershipPaths: membership.paths, groups, globalPaths,
     })
     return groups.map(group => ({ id: group.id, moduleRoot: group.moduleRoot,
-      workspace: { ...workspace, semanticRootPaths: group.paths } }))
+      workspace: { ...workspace, semanticRootPaths: group.paths, [SEMANTIC_GROUP_OWNER]: group.id } as SemanticWorkspaceView }))
   }
 
-  private discover(workspace: SemanticWorkspaceView, graph: HarmonySemanticGraph): readonly GroupRoots[] {
+  private discover(workspace: SemanticWorkspaceView, graph: HarmonySemanticGraph, globalCandidates: readonly string[] = []): readonly GroupRoots[] {
     const root = path.resolve(workspace.rootPath)
     const membership = workspace.projectMembership!
     // Lexical classification only. Normalize each captured member/root once;
@@ -172,7 +194,12 @@ export class SemanticGroups {
     }
     const key = (unit: HarmonySemanticUnit) => JSON.stringify(unit.identity)
     const units = new Map(graph.units.map(unit => [key(unit), unit]))
-    return graph.units.map(unit => {
+    const model = this.resolver.projectFor(root)
+    const globalPaths = globalCandidates.filter(file => isPotentialSemanticGlobal(model, file))
+    const globalScopes = globalPaths.map(file => model.scopeFor(file))
+    if (!graph.complete && globalScopes.some(scope => scope.moduleRoot === undefined)) return []
+    const globalOwners = [...new Set(globalScopes.map(scope => scope.moduleRoot).filter((root): root is string => root !== undefined))]
+    return graph.units.filter(unit => qualifiedSemanticUnit(graph, unit.moduleRoot, globalOwners)).map(unit => {
       const closure = new Set<HarmonySemanticUnit>()
       const visit = (current: HarmonySemanticUnit) => {
         if (closure.has(current)) return
@@ -184,7 +211,8 @@ export class SemanticGroups {
       }
       visit(unit)
       const roots = [...closure].flatMap(current => [...current.sourceRoots, ...(current.packageRoots ?? [])]).map(normalizeRoot)
-      const paths = members.select((file, identity) => /\.d\.(?:ets|ts)$/.test(file)
+      const globals = new Set(globalPaths)
+      const paths = members.select((file, identity) => globals.has(file) || /\.d\.(?:ets|ts)$/.test(file)
         || roots.some(source => identity === source.identity || identity.startsWith(source.prefix)))
       const id = JSON.stringify(["module", workspace.canonicalRootId, unit.identity])
       this.owners.set(id, root)
@@ -195,8 +223,11 @@ export class SemanticGroups {
 
 
 /** A demanded group may disappear, but must never be replaced by the shared scan/root owner. */
-export class SemanticGroupPreparationUnavailableError extends Error {}
+export class SemanticGroupPreparationUnavailableError extends Error {
+  constructor(message: string, readonly reason: "inapplicable" | "unavailable" = "unavailable") { super(message) }
+}
 export function requireSemanticPreparationGroup(group: SemanticGroup | undefined): SemanticGroup {
-  if (!group || !hasOperationScope(group.workspace)) throw new SemanticGroupPreparationUnavailableError("Semantic preparation group unavailable")
+  if (!group) throw new SemanticGroupPreparationUnavailableError("Semantic preparation group unavailable", "inapplicable")
+  if (!hasOperationScope(group.workspace)) throw new SemanticGroupPreparationUnavailableError("Semantic preparation group unavailable")
   return group
 }

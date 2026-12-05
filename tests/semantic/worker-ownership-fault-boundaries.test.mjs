@@ -126,22 +126,23 @@ test("uncertain cleanup quarantines a Registry shared with a healthy semantic gr
   assert.ok((await hover("Alpha/src/main/ets/A.ets")).result)
   assert.deepEqual((await f.request("arkts/benchmark/applyMemoryPressure", {level:"level3"})).result,{applied:"level3"})
   assert.notEqual((await f.readiness(false)).result?.semanticState,"ready")
-  fs.writeFileSync(path.join(f.workspace,"Beta/src/main/ets/A.ets"),"export function chosen() { return 1 }\nexport const use = chosen()\n")
+  fs.writeFileSync(path.join(f.workspace,"Beta/src/main/ets/A.ets"),"export function chosen() { return spare }\nimport { spare } from './Spare'\nexport const use = chosen()\n")
   fs.writeFileSync(path.join(f.workspace,"Beta/src/main/ets/Spare.ets"),"export const spare = 1\n")
   f.session.transport.send({jsonrpc:"2.0",method:"workspace/didChangeWatchedFiles",params:{changes:["A.ets","Spare.ets"].map(name=>({uri:f.uri("Beta/src/main/ets/"+name),type:1}))}})
   assert.ok((await hover("Alpha/src/main/ets/A.ets")).result,"synchronize the new namespace before isolating Beta failure")
   f.write("build-fault.json", { stage: "snapshot", remaining: 1 })
-  f.write("audit-release.json", { mode: "after", remaining: 1 })
+  f.write("audit-release.json", { mode: "after", remaining: 1, file: path.join(f.workspace,"Beta/src/main/ets/A.ets") })
   const failed = await hover("Beta/src/main/ets/A.ets")
   assert.equal(failed.error?.code,-32603,JSON.stringify(failed))
   assert.match(failed.error.message,/Semantic worker unavailable/)
+  assert.equal(f.read("build-fault.json").remaining, 0, "the failing model must actually read its dependency")
   await until(()=>f.events().some(e=>e.event==="semantic.worker.recovery.complete"),"shared Registry fault recovery")
   const fault = rows(f, "audit-release.ndjson")[0]
   assert.equal(fault.physical, fs.realpathSync(path.join(f.workspace, "Beta/src/main/ets/A.ets")))
   assert.ok(fault.projectBefore.some(row => row.physical === fs.realpathSync(path.join(f.workspace, "Alpha/src/main/ets/A.ets")) && row.refs === 1))
   assert.equal((await f.readiness()).result?.semanticState, "ready")
   for (const name of modules) {
-    const response = await f.definition(name + "/src/main/ets/A.ets", 1, 20)
+    const response = await f.definition(name + "/src/main/ets/A.ets", name === "Beta" ? 2 : 1, 20)
     assert.deepEqual(response.result, [{ uri: f.uri(name + "/src/main/ets/A.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 22 } } }])
   }

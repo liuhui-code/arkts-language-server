@@ -1,3 +1,28 @@
+Integration status: code556a8ae pushed, [PR125](https://github.com/liuhui-code/arkts-language-server/pull/125) DRAFT, NOT merged. Original6 non-Linux failures fixed31/31 and expanded native-proof boundaries61/61; final Mac full13 interrupted by original1GiB disk guard at773MB after821 PASS records (no assertion failures, no complete result). Windows CI install/reinstall/LSP smoke SUCCESS; remaining Linux job cancelled under user waiver. Current-candidate Photos not started. See [integration report](../reports/2026-12-05-query-scope-integration.md).
+
+Latest integration continuation: original six failures reproduced25/31 then fixed31/31 with unchanged assertions; additional strong/weak/native-proof boundaries61/61 and typecheck PASS. Final complete check and updated-identity Photos are PENDING; old full-final12 remains3096/3105 FAIL. See [integration report](../reports/2026-12-05-query-scope-integration.md).
+
+2026-12-05 最新验收：完整 full-final12 check:fast 已结束，3105 项中 3096 PASS / 9 FAIL，零 skip/cancel/todo，1444 输入未变；不是全绿。随后仅修测试观测迁移，六文件完整复验90项88 PASS / 2 FAIL，原三项探针失败已恢复；另六项计数失败仍未关闭，原断言未放宽。产品三产物未变；未在测试修正后再跑全量。Photos三轮普通72/72＋独立插桩24/24精确答案、每轮一个Worker，无恢复/超时；首次1633ms、重复365ms、编辑后首次1458ms（中位数），首次1秒目标仍未满足。协议验证，不是Zed UI。
+
+> 2026-12-05 10:42 CST：full-final9的3条失败独立重现，分为target身份与范围失败混淆、诊断准备通知丢唤醒两类。前者扩大64/64、后者公开RED→4/4 GREEN；原故障压力及诊断扩大43/43零skip/cancel已通过，full-final10运行中。full-final9停止后才改源码，最终完整门禁/新身份Photos仍未完成，保留原失败。
+
+Final12 latest identity: Photos ordinary72/72 + probe24/24 exact definitions, unchanged project inputs and normal closes, one Worker each. Median first1633ms / repeat365ms / edited-first1458ms; first<1s remains open. Full-final12 complete check:fast RUNNING since05:20:33Z; no failure waiver or final GREEN. Prior full-final11 is an interrupted historical run, not completion.
+
+
+2026-12-05 final12 status: full-final11 was stopped BEFORE edits for a confirmed public complete-to-partial regression (operator-stop evidence retained; not a complete gate). Fixed the premature role observation; full related files 61/61 PASS. Latest Worker725ff8d0 is frozen for new Photos and full-final12; old bb94 Photos remain historical. See latest-final12-validation-status.json. No further deletion or Git/deployment action.
+
+
+2026-12-05 latest: closed-boundaries full files 37/37 PASS; navigation role/delta 28/28 PASS. Frozen Photos 3 ordinary runs 72/72 + independent probe 24/24 exact definitions, normal closes and no Worker replacement. First-method median 1848ms, repeated425ms, edited-first1506ms; first<1s not met. Source/SDK unchanged. Complete full-final11 check:fast is running; old failures are retained, no waiver. Protocol only; no UI/Windows/endurance/full30K-reference acceptance. See implementation report and latest-validation-status.json.
+
+
+2026-12-05 12:27 CST：授权两处 index 清理完成，保留非 index 34906 文件；full-final10 完整门禁 3103/3079 PASS/24 FAIL，非最终通过。补全资格 22/22 与深层关闭 delta 5/5 已修复；alias 单调范围交接回归执行中，其他失败及最终 Photos 仍待。详见实施报告最新节。
+
+> 2026-12-05 10:21 CST：新增授权仅两个历史density/topology index已清理，实际增加1.54GiB，父目录34906份非index文件元数据不变。1443输入与此前候选未变，full-final9完整check:fast继续，原1GiB线保持；最终Photos待验，不沿用旧身份冒充完成。
+
+> 2026-12-05 08:36 CST续验：全坏target的original/global与候选引用绕过已公开RED并修复；自动诊断冷范围误落业务期限已RED→精确GREEN。坏target自身诊断/配置修复及扩大回归70/70已通过，1443输入未变；full-final8在392条通过、零失败记录时磁盘保护中断，当前完整check:fast/最终身份Photos尚未完成。历史69/69、Photos候选A不认证当前所有源码，1GiB保护及既有失败保留。见[实施报告](../reports/2026-12-04-query-scope-and-module-qualification-implementation.md)。
+
+> 2026-12-05 ADR0067收尾（未提交/部署）：中间候选A扩大回归116/116；追加无配置current/trim修正后候选B回归69/69，均零skip/cancel。A Photos两普通48/48＋探针24/24，第三轮磁盘保护中断。full-final6真实ENOSPC中断，full-final7为确认新RED主动停止，均非完整通过。B最终check:fast/Photos及全坏target边界待验，18:32Z实际867176448字节触发原1GiB前置线，未启动新测试、未扩展删除。SDK-only交接、逐模块资格、租约/目标预留、typed前新鲜度及前后台Program保护已落地，仍不宣称全绿/UI通过。证据见[实施报告](../reports/2026-12-04-query-scope-and-module-qualification-implementation.md)。
+>
 > 2026-11-28续修M1–M3（当前工作树，未最终验收）：NAV-REPEAT-001仍OPEN。
 > 真实Photos同一final walk绑定151631调用/58662原owner；公开共享绑定RED99≠1→GREEN6/6。
 > 仅缓存Graph派生的原位校验步骤，每次执行原owner；失败定位仍逐节点，Native/SDK/最终观察不删。
@@ -4400,3 +4425,71 @@ HL-COLD-001局部机制已验证；用户现场同因、NAV首查1秒、最终�
 本轮Mac最终门禁已闭合，前述中断/失败原样保留；Linux CLI仅按用户授权豁免，不冒充通过，不改工作流。
 按正常PR合回main；无关CONTEXT/index-first自审与原始.bench不纳入；不部署/重启用户Zed。
 HL-COLD-001机制已验证；真实现场同因、NAV首查1秒、~87s初始化、UI/Windows/正式耐久及全局引用/重命名仍未闭合。
+
+**2026-12-04 HL-COLD-001 / IDX-V1-INIT-001 失败级联审计（诊断，未修复新增边界）**：
+main `bb795db`及匹配冻结产物，隔离3模块/3–4源码的真实stdio对照：普通缺源码import仅使根degraded，配置图仍完整、
+健康/消费者/故障模块的成员定义补全引用精确，重复定义0新Program；单模块坏配置/缺清单依赖会撤销同根全部稳定组资格，
+但共享根仍复用，另一root图不受影响。发现**非SDK degraded父端组准入缺口**：健康组实际存在，localCapabilities却拒绝准备；
+换代后root准备正常执行，组冷Program落入define普通30秒，且热高亮因无组回执持续null。SDK-partial同输入对照在prepareDocument内构建、热HL精确。
+另受控证明**首次完整SDK全组预热异常耦合**：Broken组工厂前持续抛错会阻断Healthy定义/补全/引用；移除注入、同version1即恢复READY，
+1Worker/0恢复，不能等同真实语法错误、永久卡死或租约泄漏。真正checker不返回+父端单调时钟有界注入才触发业务30秒；
+1次exit17+3次超限耗尽3次自动恢复后只停语义恢复，父LSP存活，新输入+窗口可用+显式需求可半开。现场同因仍未证。
+普通矩阵1276响应/56会话条目，包含9个原磁盘保护会话及2个受控错误，不称全绿；部分受限引用重复使用verifier每job新Program，
+并非所有查询都重建。不改产品/期限/断言/ADR状态，不动日常Zed、不重开30K、不部署/合并/push。
+[逐箭头、ADR0019/0062/0064/0065/0066及最小修复边界](../reports/2026-12-04-readiness-failure-cascade-audit.md)；
+证据`.bench/semantic-failure-chain-20261204/analysis.json`、`operations.json/csv`及原wire/probe/stderr，原30K/UI/性能遗留保持OPEN。
+
+**2026-12-04 IDX-V1-INIT-001 实际Program覆盖补证（OPEN，未修复）**：用户澄清partial是SourceFiles覆盖，
+不是root报告。bb795db的3源隔离真实LSP已复现：初始化root Program2仅114个SDK/标准库/Node声明、不含Target；
+broken清单依赖未决使稳定组inapplicable，Healthy有效method定义在普通define里更新同一root LS的oldProgram2→117，
+首次纳入全部3项目源（Program315.44ms包含于业务385.80ms/公开408.34ms）。重复27.97ms、0新Program；不是每次重建。
+完整图同输入对照由prepareDocument建只含目标1源的组，正确隔离冷准备。受控工厂入口挂起+实际started后单调时钟推进，
+确认epoch1/id2 define execution-deadline30000/preparation=false，Worker1→2、恢复1次，LSP存活、同version1可重试；
+不冒称小项目自然30秒、现场OOM或用户同因已证。恢复诊断也会在30秒内先做同一原root扩张，不能只补definition。
+另实际目标已入组时，空定义结果仍可触发definition-fallback全root；该机制与覆盖缺失分列。
+0062的root结清、0065的无组false、0066的辅助null没有形成完整的“实际scope准备”交接；建议复用原owner增明确需求/真实Program与checker覆盖收据，
+无组不能伪装组完成、不能只重复readiness、不能删完整范围/最终证明或扩大业务期限。本轮只诊断，不实施/部署/push。
+[详细调用链、时序、ADR及修复边界](../reports/2026-12-04-program-coverage-and-original-scope-deadline.md)，证据`.bench/program-coverage-fallback-20261204/analysis.json`；
+run-1注入选择器未命中和run-3磁盘保护0查询原样保留，不计产品通过，30K/UI/Windows/正式耐久仍未验收。
+
+**2026-12-04 IDX-V1-INIT-001 覆盖缺口上游调研（仅建议，OPEN）**：
+[固定源码评审](../reports/2026-12-04-program-coverage-industry-review.md)对照TS6.0.3经典project service、当前固定clangd/RA/gopls；
+Context7三次resolve传输失败后读取官方文档/API源码，39项哈希校验；不把TS7主线旧路径404当作6.x现行证据。
+官方TS6.0.3包SHA512/gitHead校验，四进程8次定义精确：被配置排除的目标进入inferred，坏配置诊断与当前模型分开；
+第五进程显式错误SDK-only owner报源文件不存在、自动owner恢复，首查1057.86ms负面样本保留。纯tsserver协议，不是ArkTS/Zed/30K验收。
+推荐P0在原owner交接实际scope准备，保留1800/30及原恢复/发布合同；P1再按证明隔离坏unit、减少无关全root成本。
+不能靠检查coverage时调用getProgram隐藏冷构建，不能照搬detached/旧配置模型发布，也不能由局部能力宣布引用完整。
+ADR0062/64/65/66状态未变；无产品修复、部署、合并/push，既有性能/UI/完整引用遗留不关闭。
+
+**2026-12-04 IDX-V1-INIT-001 模块资格/发现专项调研（仅建议，OPEN）**：
+[详细评审](../reports/2026-12-04-module-qualification-and-discovery-industry-review.md)专门定位bb795db的任一scope/target失败→units=[]、
+局部清单边未决→全根complete=false、父/Worker全根准入；当前图丢失失败所属unit/边及不确定影响范围，不能只删判断或过滤坏模块。
+新增官方TS6.0.3隔离14会话/224响应：独立A不含B业务或global文件，B坏JSON/TS编译target/未决import不撤销A项目，C仍定位已声明B方法；
+共享BGlobal/合成SDK反例中A的新定义位置/类型实际更新，rename保留A/BGlobal/C三处。101定义精确、29引用/13rename原样保存，
+**不把引用全部计完整**：被配置排除/配置缺失时Caller确实遗漏，创建事件交付后才从2恢复3；立即reload的暂态响应保留。
+建议保留失败节点/未决边，分根发现、模块配置/闭包、共享global输入与查询资格，父/Worker共用规则；
+迁移同作用域witness/缓存消费者而非只加版本；完整引用需覆盖或可证明排除未知域，配置发现要解释真实路径/product/target/源根和负证明。
+Context7三次新resolve传输失败，采用当前官方文档及固定源码；gopls/RA/clangd仅源码粒度，不夸大任意坏root均可隔离。
+证据`.bench/module-qualification-industry-20261204/analysis.json`、三轮原wire/tsserver.log/输入。无产品/ADR状态更改、无部署/合并，未关闭ArkTS/30K/UI遗留。
+
+
+## 2026-12-04 实际scope与逐模块资格实施（ADR0067，未合入）
+
+- SDK-only＋graph-gap公开RED；original/组类型化交接、原owner共享、1800秒准备/30秒业务保持，分片19/19及扩大16/16 GREEN。
+- 健康A与坏B/依赖C区分；配置创建修复、global安全拒绝与恢复、保留失败模块目录候选，完整引用/rename不得截断。
+- 最终修改及完整check:fast、Photos30K待验收；原1GiB磁盘reserve触发（约223MiB），最后一轮保留server.log缺失失败，不能声称全量通过。详见[实施报告](../reports/2026-12-04-query-scope-and-module-qualification-implementation.md)。
+
+**同日恢复验收进展（未合入）**：用户指定的scale-acceptance-37/scale-index经路径/占用检查后仅删该目录，回收约4.65GiB，其他证据和真实缓存保留。原ENOENT用例及增补36/36复验通过，但原磁盘压力与ENOENT因果未证。最终门禁发现的partial调用关系、opaque workspace id、closed版本及构建脚本误入global问题已公开回归修正，历史失败轮次不改写为通过。
+
+源码根外目标新增公开RED定位了选组与decorate的重复错误准入。中间候选852b4309虽然38/38及两轮Photos各24/24，仍被追加ambient反例否定：current模型遗漏全局输入并发生二次准备。已撤销该投影，保留真实sourceRoots判断与合法original交接，最终Worker56206aa4回归39/39。full-final4中止/输入漂移证据保留，待最终Photos及完整重验，不宣称全绿。原driver两项open超时未复现：独立整份23/23、诊断选定2/2，原根因未证，未改阈值。首查1秒、真实Zed/UI、Windows、正式耐久、SDK API20/24 mismatch与完整引用/rename限制继续单列。详见实施报告与`.bench/query-scope-implementation-20261204/`原始结果。
+
+**2026-12-05 ADR0067验收修复进行中（未合入）**：指定scale-index已按授权占用核验后唯一删除；旧server.log ENOENT复验36/36。full-final5完整3088项2871通过/217失败，非全绿、零跳过/取消，输入未变，磁盘最低约1.45GiB未触线；保留两次本轮测试遗留进程清算证据。已逐项修复投影增量误判、单根SDK修复准备入口、低预算prepare→业务租约、磁盘组漏交接、诊断移除在途目标、已知物理越界依赖分类及本轮父进程编译器误加载；各RED/GREEN与失败中间版本见[实施报告](../reports/2026-12-04-query-scope-and-module-qualification-implementation.md)。最终完整check与最新产物Photos仍待完成；旧Photos24/24不能替代新候选，首次<1秒/真实UI/Windows/完整30K搜索边界未闭环。没有新增真实缓存删除、阈值放宽或发布合并。
+
+
+**2026-12-05 PR125 integration gate correction (OPEN)**: final27/index and final32/index removed under exact user authorization, other data/Photos36 preserved. Mac full14 found actual scope/readiness/freshness regressions; no non-Linux waiver. Open-file groups must not be displaced by an available broader root, and source-reset recertification intent must survive typed cold handoff without retaining old Program/proof. Original failed evidence, candidate-probe bounds and current/final checks remain. Expanded full-file, full Mac and matching Photos are pending; Linux-only CI waiver does not certify Mac, real UI or full30K references/rename. [Integration evidence](../reports/2026-12-05-query-scope-integration.md).
+
+
+**PR125 latest gate repair (OPEN,2026-12-05)**: full15 resourceguard972169216bytes;1963completedPASSrecords/1initializationassertion (not suite total). Preserve all selected group Hosts; defer only empty SDK-export Program warmup instead of skipping owners. Public RED→eight full files37/37 incloriginal6Hosts/bound4,SDK globals/completion/ArkUI; zero skip/cancel. Fresh full/currentPhotos not yet accepted; no further cleanup, merge or deployment. [Evidence](../reports/2026-12-05-query-scope-integration.md).
+
+
+**PR125 catalog authority continuation (OPEN,2026-12-05T12:53Z)**: full16 on40075a4 records2362PASS/2Macassertionfailures before original1GiBguard (not suite total). Missingoriginalcatalogproof ownership across root readiness/cold handoff returnshoverany instead of old-request-32803 for source/path mutation. Isolated6/8RED,genericalone6/8,combinedbinding8/8; minimalbinding-onlyablationNOTRUN(diskpreflight298696704B), no rootfix adopted. Latest product has37/37 SDK/Host focused checks andWindowsinstallationPASS; neither closes these failures nor Photos/UI/30Kglobalquery gaps. PR125draftunmerged, Mac not waived, further cleanup unauthorized. [Evidence and next action](../reports/2026-12-05-query-scope-integration.md).
