@@ -2,7 +2,7 @@
 
 ## 当前收尾状态（2026-12-12）
 
-PR125尚未合并。full18完整3107/3121、14FAIL；显式认证用途/原Store版本及来源所有权修正后156/156定向通过，最后metadata-only canonical访问52/52通过，fresh完整门禁待验收。Photos固定SDK缺失，未替换或冒称通过。仅Linux跳过；详见[集成报告](../reports/2026-12-05-query-scope-integration.md)。
+PR125尚未合并。full18完整3107/3121、14FAIL；显式认证用途/原Store版本及来源所有权修正后156/156定向通过，最后metadata-only canonical访问52/52通过，fresh完整门禁待验收。原SDK安装路径缺失，但已复核原始1670文件声明归档，可用于随后Photos；SDK物理路径与预读差异明确记录，不沿用旧时延作收益。仅Linux跳过；详见[集成报告](../reports/2026-12-05-query-scope-integration.md)。
 
 ## 历史进度（以下旧完成标记只属于对应候选）
 
@@ -81,3 +81,9 @@ Photos发现本轮新增global误纳模块根构建脚本并扩大Program入口�
 
 
 **2026-12-12 full17 follow-up (OPEN)**: complete Mac3101/3107,6 failure records/four classes, no waiver. Public original catalog binding108/108; narrowing committed certification to unchanged trusted input preserves known-change refresh intent72/72. Actual output source identity/final proof19/19, removal-of-final-binding ablation17/19RED; SDK/overlay/parent controls24/24, ArkUI/resource owner correction28/28. Rejected receipt-only experiment195/201 retained. Expanded regression and fresh full gate pending. Fixed Photos SDK path no longer exists; no substitute/Photos/UI acceptance claimed. PR125 draft, Linux-only waiver; no additional cache deletion or deployment. See integration report.
+
+
+**2026-12-12 final19 / Photos actual outcome:**06392f4 complete Mac3121/3121 GREEN,1452 unchanged inputs; matching Windows install smoke GREEN, Linux-only waiver. Photos ordinary immediate first-method query fails unchanged30s client deadline after77.3s SDK-partial preparation; driver shutdown precedes group-unavailable. Independent diagnostic selects21934 group roots, cold createProgram does not return before Worker-unavailable at~79s; RSS~4GiB is not proof of OOM without exit cause. SDK1670/Photos30060 unchanged. PR125 stays draft/unmerged; bounded root-selection diagnosis underway. See integration report final section for exact timestamps/hashes and unmeasured cause.
+
+
+**PR125 2026-12-12 final19 / Photos blocker (OPEN):** exact06392f4 complete Mac3121/3121 PASS,1452 unchanged inputs, matching Windows install smoke SUCCESS; Linux alone waived. Photos ordinary first-query client30s FAIL, independent cold Program/Worker-unavailable failure preserved. Bounded probes: actual owner/projection active,2 explicit roots, dependency-global influence selects21934; incomplete ImageGridItemComponent globals disables SDK-global independence. Previously successful frozen725ff8d selects the identical21934 under the same archived SDK. Selected1670 declaration hashes are equal, but original SDK loader tsconfig/global declarations are absent; archive cannot replace the original installed SDK for same-condition acceptance. Complete SDK restore/location required; no stubs, proof removal, thresholds or non-Linux waiver. IDX-V1-INIT-001 unknown-global scalability remains OPEN. PRdraft/mainbb795db, not merged/deployed. [Full evidence](../reports/2026-12-05-query-scope-integration.md).
