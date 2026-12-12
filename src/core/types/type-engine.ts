@@ -214,7 +214,7 @@ export class SemanticTypeEngineRegistry {
     )
     const traced = <Result extends { readonly status: string }>(current: WorkspaceEngineEntry, kind: string, query: () => Result): Result =>
       traceSemanticQuery(kind, query, () => current.engine.programFileStats(), this.options.references?.trace ? this.options.onReferenceTrace : undefined)
-    return {
+    return { isLibrarySource: entry.engine.projectSyntaxProfile().isLibrarySource,
       prepareForQueries: () => withLease(current => prepareCompilerQueries(current.engine, workspace.state.path, this.options.references?.trace ? this.options.onReferenceTrace : undefined), true, "query-inputs"),
       state, operationScoped: hasOperationScope(workspace), completionRootSnapshot: prefix => this.groups.completionRoots(workspace, prefix),
       complete: (position, traceContext) => withLease((current) => {

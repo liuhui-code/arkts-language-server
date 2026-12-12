@@ -8,7 +8,7 @@ import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
 for (const consistency of [undefined, "strict-disk"])
 for (const completeSdk of [false, true])
-for (const outcome of ["accepted", "rejected"])
+for (const outcome of ["accepted", "rejected", "pending"])
   test(`delayed ${outcome} watch registration cannot authorize stale disk input or block preparation (completeSdk=${completeSdk}, ${consistency ?? "snapshot"})`,
     { timeout: 40_000 }, async t => {
       const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency })
@@ -35,7 +35,7 @@ for (const outcome of ["accepted", "rejected"])
       assert.deepEqual(warm.result, expected(0))
       // This edit belongs to the registration gap: deliberately send no watch event.
       fs.writeFileSync(path.join(sourceRoot, "Global.ets"), "\n" + global)
-      f.session.transport.send({ jsonrpc: "2.0", id: registration.id,
+      if (outcome !== "pending") f.session.transport.send({ jsonrpc: "2.0", id: registration.id,
         ...(outcome === "accepted" ? { result: null } : { error: { code: -32603, message: "test client cannot watch" } }) })
       const first = await f.session.request("textDocument/typeDefinition", params)
       if (consistency === undefined) {

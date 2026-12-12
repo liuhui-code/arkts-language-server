@@ -184,3 +184,10 @@ The first root ablation additionally called validateProjectMembership when no or
 
 
 **2026-12-12 final minimal proof correction:** `catalog-observed-root-boundaries` completed108/108 PASS across20 whole public LSP files, zero fail/skip/cancel/todo,1448 inputs unchanged, original1GiB reserve respected. This covers original catalog mutation windows, strict-disk outside-symlink recovery, cancellation/eviction, closed input delivery, background handoff, partial qualification, resident proof and unchanged relative/SDK candidate bounds. Worker58ec2642857dd3db7c3fefee86656d27b458ba308f788e4ae4e60130cd44699c. The additional generic finalization and synthetic fallback proof are excluded; root product diff is only five lines. This is targeted validation, not a complete Mac gate, Photos or real Zed UI acceptance. Fresh full17 and matching Photos remain required before merge.
+
+
+### 2026-12-12 committed query certification boundary (still Proposed)
+
+Apply ADR0064's existing contract only to a trusted committed root with no stale readiness-refresh intent. Known input changes, failed observation/preparation intent and strict/weak/unknown inputs retain certification. A caller requiring restoration of its explicit global session also requires an actual global observation; a query-inputs Program proof alone cannot suppress that certification. The broader receipt-only experiment failed six regressions and is rejected. No READY or coverage is inferred from this optimization.
+
+Project source output names retain their original Store/catalog identity through immediate and independent final delivery validation. Overlay, SDK/compiler-library and resource results keep their own authority; neither a raw global recertification nor a newly stamped path substitutes for the original proof. Scope coverage, SDK/configuration, unknown-global and full-result obligations remain. Pending/accepted/rejected watcher registration cannot commit source bytes. This is independent of original-catalog delivery binding; the pre-binding candidate reproduces the refusal. See ADR0064 and the integration report for RED/GREEN, rejected experiments and final acceptance limits.

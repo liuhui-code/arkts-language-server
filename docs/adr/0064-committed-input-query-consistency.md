@@ -102,3 +102,14 @@ TypeScript Host/ScriptSnapshot、RA输入数据库/Analysis快照及clangd读写
 ## 2026-12-04 实际范围与模块资格补充
 
 见 [ADR0067](0067-query-scope-preparation-and-module-qualification.md)（Proposed、用户授权实施）。根准备结清不证明目标实际覆盖；内部范围需求回到原项目/世代 owner，在既有1800秒准备执行预算内共享，不延长普通30秒业务期限。根图完整性与逐模块/依赖闭包资格分开，失败候选、未知全局输入及完整搜索域不得过滤。本文原始取消/恢复、输入身份和最终围栏不变；不追认 Proposed 为 Accepted。
+
+
+## 2026-12-12 PR125：已提交查询认证与输出来源边界（仍 Proposed）
+
+完整 Mac 门禁暴露了决定1/3/6/10的遗漏消费者：`runPreparedSemanticQuery` 在生成已提交版本的结果后，仍通过 `certifyPreparedQuery -> semanticReadiness(query)` 重新认证全局磁盘输入。完整SDK根的未通知全局源文件编辑因此把合法 snapshot 回复变成-32803。绑定前产物同样复现；pending/accepted/rejected 注册对照失败，拒绝栈实际位于 `assertCertifiedInputs`，不能归因为 watcher ACK 或本轮目录证明绑定。
+
+普通业务仅在同步查询捕获了 Store 生产的可信 `committedInputsForRoot`，且原 engine 没有 stale readiness refresh intent（要求全局会话的调用还必须已有真实全局 observation）时，省去重复的全局原始磁盘 READY 认证。已观察的输入变化、失效/失败准备意图、弱或未知提交、strict-disk 仍保留原认证。初始化和显式 readiness/prepare 继续严格路径。最初仅检查可信凭据的过宽实验造成六项回归，已撤销；不能把“拥有提交凭据”当作已处理新输入的证明。
+
+实际 Program/目标/组覆盖、未知全局影响、源字节读窗口、配置/SDK、membership、取消/owner/世代和最终核验不变。导航的实际项目输出读集额外沿原 Store/catalog 或已加载文档元数据捕获原名称/物理身份，立即及最终发布各核验一次：已提交正文允许未通知原位修改，不能授权已删除或被重定向的名称；弱身份保留保守比较。overlay 由原文档版本所有者授权。实际 SDK/编译器库由原 SDK/配置输入守卫负责；ArkUI JSON/XML/媒体等由原资源所有者负责，不伪装成项目源码 catalog 成员。不建立全项目扫描、新缓存或第二套 READY。
+
+公开证据与完整门禁结果见 [集成报告](../reports/2026-12-05-query-scope-integration.md)。旧强磁盘路径用例按决定中的迁移要求显式 strict-disk，原断言保留，默认 snapshot 有独立对照。SDK别名、无磁盘overlay、输出删除/物理替换与独立最终围栏均须公开回归；移除最终绑定的消融须重新暴露迟到替换。不把局部通过或 Proposed 实施追认为 Accepted/合并/UI验收。

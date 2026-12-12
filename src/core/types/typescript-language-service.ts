@@ -52,7 +52,7 @@ import { CooperativeWork } from "./cooperative-work.js"
 import { typescriptProgramStats, typescriptCacheStats, measureOfficialCompilerReadiness } from "./typescript-program-stats.js"
 import { sdkReadinessCoverage } from "./sdk-readiness-coverage.js"
 import { admitCompilerProgramObservation, compilerSyntaxProfile } from "./observe-compiler-program.js"
-import { OfficialReadinessState, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessMode, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
+import { OfficialReadinessState, invalidateReadinessOwner, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessMode, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
 import type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 export type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 import { TypeScriptContentVersions } from "./typescript-content-versions.js"
@@ -329,7 +329,7 @@ export class TypeScriptLanguageServiceEngine {
   measureCompilerReadiness() { return measureOfficialCompilerReadiness(this.service) }
   hasCompleteSdkCoverage() { return sdkReadinessCoverage(this.sdkSelection, this.sdkAmbientProfile, this.sdkDeclarationPaths) }
   projectSyntaxProfile(includeNativePackages = false) { return compilerSyntaxProfile(this.options, includeNativePackages ? this.service.getProgram() : undefined, this.rootPath, this.sdkSelection, this.packageResolver, () => this.configurationWitness?.captureConfigurationBeforeSourceReset(() => this.checkpoint?.(), () => false)) }
-  hasReadinessRefreshIntent(onlyStale = false): boolean { return this.readiness.hasRefreshIntent(this.generation, onlyStale) }
+  hasReadinessRefreshIntent(onlyStale = false, requireGlobalObservation = false): boolean { return this.readiness.hasRefreshIntent(this.generation, onlyStale, requireGlobalObservation) }
   hasPreparedCompilerState(): boolean { return this.readiness.hasPreparedProgram || this.residentReferencesState?.hasObservedProgram === true }
   restoreReadinessRefreshIntent(): void { this.readiness.restoreQueryRefresh() }
 
@@ -1346,10 +1346,7 @@ export class TypeScriptLanguageServiceEngine {
       lookup => this.definitionCandidates(position, lookup, new CooperativeWork(this.checkpoint)))
   }
 
-  invalidateResidentReferences(): void {
-    this.readiness.clear()
-    this.residentReferencesState?.invalidate()
-  }
+  invalidateResidentReferences(): void { invalidateReadinessOwner(this.readiness, this.residentReferencesState) }
 
   private queryReferences(
     position: SemanticDocumentPosition, includeDeclaration: boolean, captureSearchScope: boolean, expectedProgram?: ts.Program,

@@ -186,19 +186,19 @@ export class LegacySemanticEngine implements SemanticEnginePort {
     return trySourceLocalNavigation(query, this.sourceReferenceOwner, this.runtime.sourceDocuments,
       referenceCheckpoint(this.runtime.hostCancellationToken) ?? (() => {}), this.logger)
       ?? runNavigationQuery("define", query, { sync: () => this.sync(query.document),
-        prepare: scope => this.prepare(query.document, query.position, scope) })
+        prepare: scope => this.prepare(query.document, query.position, scope), fileAccess: this.documents })
   }
 
   async typeDefinitions(query: SemanticQuery): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
     return runNavigationQuery("typeDefinitions", query, { sync: () => this.sync(query.document),
-      prepare: scope => this.prepare(query.document, query.position, scope) })
+      prepare: scope => this.prepare(query.document, query.position, scope), fileAccess: this.documents })
   }
 
   async implementations(
     query: SemanticQuery,
   ): Promise<VersionedSemanticResult<SemanticDefinition[]>> {
     return runNavigationQuery("implementations", query, { sync: () => { assertGlobalSourceModel(this.packageResolver, this.projects, query.document); this.sync(query.document) },
-      prepare: scope => this.prepare(query.document, query.position, scope) })
+      prepare: scope => this.prepare(query.document, query.position, scope), fileAccess: this.documents })
   }
 
   async references(

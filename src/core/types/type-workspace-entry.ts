@@ -1,3 +1,4 @@
+import { committedInputsForRoot } from "../../project/committed-query-inputs.js"
 import { assertPreparedSemanticScope, UNPROVEN_GLOBAL_INPUTS, SEMANTIC_GROUP_OWNER } from "./semantic-scope-preparation.js"
 import { ArkUIResourceLanguageProvider } from "../arkui/resource-language-provider.js"
 import type { LocalPackageResolver } from "../sdk/local-package-resolver.js"
@@ -96,7 +97,9 @@ export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
     if (certifyReadiness && qualification[UNPROVEN_GLOBAL_INPUTS]) throw new SemanticInputUnavailableError()
     if (semanticWork) assertPreparedSemanticScope(() => entry.engine.coversPreparedScope(view.state.path, proof?.projected === true || current), group ? "group" : current ? "current" : entry.engine.requiresCompleteScope() ? "original" : "current", entry.engine, proof?.projected ? group : current ? "current" : undefined, () => { assertPreparedInputFence(entry, view, checkpoint, access); assertPreparedSourceDeliveries() })
     const result = run(entry)
-    if (certifyReadiness) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
+    // The original committed Store receipt and the fences below authorize this reply.
+    // Known changes and a restored global session still require their own certification.
+    if (certifyReadiness && (!committedInputsForRoot(view.rootPath) || entry.engine.hasReadinessRefreshIntent(true, certifyReadiness === true))) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
     assertPreparedInputFence(entry, view, checkpoint, access, result)
     return result
   })

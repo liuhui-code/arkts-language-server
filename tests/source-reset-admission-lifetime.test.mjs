@@ -24,6 +24,7 @@ test("source reset admission retains complete healthy configuration capsules bey
     witness.observeSourceNamespace(file, () => fs.readFileSync(file, "utf8"))
   }
   const entry = { ownerId: fs.realpathSync(root), engine: {
+    hasReadinessRefreshIntent: () => false,
     captureConfigurationBeforeSourceReset: check => witness.captureConfigurationBeforeSourceReset(check, () => false),
   } }
   const admissions = new SourceResetAdmissions()

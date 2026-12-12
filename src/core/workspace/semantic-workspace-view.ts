@@ -30,6 +30,8 @@ export interface ProjectSourceSnapshot {
 }
 
 export interface ProjectFileAccessPort {
+  /** Original result-name provenance within a committed query; never a body freshness claim. */
+  captureResultSourceProof?(rootPath: string, filePath: string): (() => boolean) | undefined
   /** Cancellation only; no path normalization, lookup or IO. Optional for legacy adapters. */
   checkpoint?(): void
   /** Store-owned live text authority; independent of bounded raw delivery. */

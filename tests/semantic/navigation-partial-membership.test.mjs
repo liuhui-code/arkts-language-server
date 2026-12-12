@@ -8,6 +8,7 @@ for (const stableDirectoryIds of [true, false]) {
 test(`complete catalog queries preserve freshness and recover after unnotified deletion (stable-directory-ids=${stableDirectoryIds})`,
   { timeout: 60_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
+      ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk", // This legacy matrix explicitly verifies unnotified disk reconciliation.
       // Keep initialization anchored outside noise; filesystem enumeration order is unspecified.
       ARKTS_TEST_MEMBERSHIP_FIRST_SOURCE: "Main.ets",
       ARKTS_TEST_WEAK_DIRECTORY_IDS: stableDirectoryIds ? "0" : "1",
