@@ -10,6 +10,7 @@ import type { SemanticDocumentStore, SemanticWorkspaceView, ProjectMembershipRef
 import { assertCompleteProjectMembership, prepareCompleteProjectWorkspace } from "./workspace-membership-admission.js"
 import { WORKSPACE_CATALOG_STAMP, WORKSPACE_MEMBERSHIP_PROOF } from "../core/workspace/semantic-workspace-view.js"
 import { SemanticInputUnavailableError } from "../core/types/typescript-query-inputs.js"
+import { retainPreparedSourceDelivery } from "../project/request-input-validation.js"
 
 type ReadinessCatalogPreparation = Pick<ProjectMembershipRefresh, "changed" | "catalogStamp">
   & { readonly membershipCurrent?: () => boolean }
@@ -54,6 +55,10 @@ export function refreshInteractiveReadiness(documents: SemanticDocumentStore,
     throw new SemanticInputUnavailableError()
   }
   if (!engines.needsReadinessRootRefresh(workspace)) return
+  const originalMembership = catalogPreparation?.membershipCurrent
+  if (originalMembership) retainPreparedSourceDelivery(originalMembership, () => {
+    if (!originalMembership()) throw new SemanticInputUnavailableError()
+  })
   const captured = original !== undefined && original.revision !== null
   // A live compiler can outlive the bounded catalog cache. With no early change,
   // preserve its conservative existing path rather than creating a permanent denial.
