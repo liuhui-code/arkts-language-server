@@ -1,3 +1,13 @@
+Current verification (2026-12-12): code `06392f4` complete Mac full19
+**3121/3121 PASS**; the supplied API 26 SDK Photos cohort completed **72/72 ordinary
++ 24/24 probe exact definitions**, with unchanged inputs and matching runtime
+artifacts. Target preparation selects one project entry and covers 87 project
+sources. First-method median 2936 ms / maximum 12466 ms; cold initialization
+median 130503 ms. First <1s, variability, the original API 24 environment, real
+UI/endurance and complete 30K references/rename remain open. PR125 stays draft
+and unmerged. See the [API26 validation record](../reports/2026-12-12-api26-sdk-photos-validation.md).
+Earlier statuses below are retained historical evidence.
+
 Integration status: code556a8ae pushed, [PR125](https://github.com/liuhui-code/arkts-language-server/pull/125) DRAFT, NOT merged. Original6 non-Linux failures fixed31/31 and expanded native-proof boundaries61/61; final Mac full13 interrupted by original1GiB disk guard at773MB after821 PASS records (no assertion failures, no complete result). Windows CI install/reinstall/LSP smoke SUCCESS; remaining Linux job cancelled under user waiver. Current-candidate Photos not started. See [integration report](../reports/2026-12-05-query-scope-integration.md).
 
 Latest integration continuation: original six failures reproduced25/31 then fixed31/31 with unchanged assertions; additional strong/weak/native-proof boundaries61/61 and typecheck PASS. Final complete check and updated-identity Photos are PENDING; old full-final12 remains3096/3105 FAIL. See [integration report](../reports/2026-12-05-query-scope-integration.md).
