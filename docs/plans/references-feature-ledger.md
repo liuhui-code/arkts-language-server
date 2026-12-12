@@ -4502,3 +4502,8 @@ Context7三次新resolve传输失败，采用当前官方文档及固定源码�
 
 
 **2026-12-12 full17 follow-up (OPEN)**: complete Mac3101/3107,6 failure records/four classes, no waiver. Public original catalog binding108/108; narrowing committed certification to unchanged trusted input preserves known-change refresh intent72/72. Actual output source identity/final proof19/19, removal-of-final-binding ablation17/19RED; SDK/overlay/parent controls24/24, ArkUI/resource owner correction28/28. Rejected receipt-only experiment195/201 retained. Expanded regression and fresh full gate pending. Fixed Photos SDK path no longer exists; no substitute/Photos/UI acceptance claimed. PR125 draft, Linux-only waiver; no additional cache deletion or deployment. See integration report.
+
+
+**PR125 2026-12-12 OPEN**: full18完整3107/3121、14失败/零skip/cancel（非独立14缺陷）。原true完整认证与query-inputs准入保留，仅显式definition/typeDefinition/hover使用committed-query；复用原Store inputVersion识别同正文overlay版本变化，metadata-only不注册严格路径snapshot权限。Store原事实之外委托已有依赖所有者，实际项目输出仍独立final。12整份公开文件156/156包括原失败/物理替换恢复，probe迁移保留原计数。最终canonical访问/fresh全量/当前Photos待，SDK原路径缺失；PRdraft不合并，不声明全面消费者迁移、UI或30K完整搜索通过。见集成报告。
+
+Final canonical input-version accessor52/52 (zero skip/cancel,1452 inputs unchanged) also GREEN. Existing source-member identity/weak producer/SDK/final safeguards remain, no root realpath added by the metadata getter. Fresh full19/current SDK Photos pending; not merged.

@@ -108,8 +108,10 @@ TypeScript Host/ScriptSnapshot、RA输入数据库/Analysis快照及clangd读写
 
 完整 Mac 门禁暴露了决定1/3/6/10的遗漏消费者：`runPreparedSemanticQuery` 在生成已提交版本的结果后，仍通过 `certifyPreparedQuery -> semanticReadiness(query)` 重新认证全局磁盘输入。完整SDK根的未通知全局源文件编辑因此把合法 snapshot 回复变成-32803。绑定前产物同样复现；pending/accepted/rejected 注册对照失败，拒绝栈实际位于 `assertCertifiedInputs`，不能归因为 watcher ACK 或本轮目录证明绑定。
 
-普通业务仅在同步查询捕获了 Store 生产的可信 `committedInputsForRoot`，且原 engine 没有 stale readiness refresh intent（要求全局会话的调用还必须已有真实全局 observation）时，省去重复的全局原始磁盘 READY 认证。已观察的输入变化、失效/失败准备意图、弱或未知提交、strict-disk 仍保留原认证。初始化和显式 readiness/prepare 继续严格路径。最初仅检查可信凭据的过宽实验造成六项回归，已撤销；不能把“拥有提交凭据”当作已处理新输入的证明。
+本轮显式 `committed-query`（definition/typeDefinition/hover）仅在同步查询捕获了 Store 生产的可信 `committedInputsForRoot`，且原 engine 没有 stale readiness refresh intent、已有真实全局 observation 与其原 Store inputVersion 仍有效时，省去重复的全局原始磁盘 READY 认证。已观察的输入变化、失效/失败准备意图、弱或未知提交、strict-disk 仍保留原认证。初始化和显式 readiness/prepare 继续严格路径。最初仅检查可信凭据的过宽实验造成六项回归，已撤销；不能把“拥有提交凭据”当作已处理新输入的证明。
 
-实际 Program/目标/组覆盖、未知全局影响、源字节读窗口、配置/SDK、membership、取消/owner/世代和最终核验不变。导航的实际项目输出读集额外沿原 Store/catalog 或已加载文档元数据捕获原名称/物理身份，立即及最终发布各核验一次：已提交正文允许未通知原位修改，不能授权已删除或被重定向的名称；弱身份保留保守比较。overlay 由原文档版本所有者授权。实际 SDK/编译器库由原 SDK/配置输入守卫负责；ArkUI JSON/XML/媒体等由原资源所有者负责，不伪装成项目源码 catalog 成员。不建立全项目扫描、新缓存或第二套 READY。
+实际 Program/目标/组覆盖、未知全局影响、源字节读窗口、配置/SDK、membership、取消/owner/世代和最终核验不变。导航的实际项目输出读集额外沿原 Store/catalog 或已加载文档元数据捕获原名称/物理身份，立即及最终发布各核验一次：已提交正文允许未通知原位修改，不能授权已删除或被重定向的名称；弱身份保留保守比较。overlay 由原文档版本所有者授权。实际 SDK/编译器库由原 SDK/配置输入守卫负责；ArkUI JSON/XML/媒体等由原资源所有者负责，不伪装成项目源码 catalog 成员。不建立全项目扫描、新缓存或第二套 READY。 此优化仅针对全局报告认证；ADR0059/0060/0061的 `query-inputs` 实际 Program 准入与独立最终观察仍必须执行，不能因为拥有提交凭据而省去。
 
 公开证据与完整门禁结果见 [集成报告](../reports/2026-12-05-query-scope-integration.md)。旧强磁盘路径用例按决定中的迁移要求显式 strict-disk，原断言保留，默认 snapshot 有独立对照。SDK别名、无磁盘overlay、输出删除/物理替换与独立最终围栏均须公开回归；移除最终绑定的消融须重新暴露迟到替换。不把局部通过或 Proposed 实施追认为 Accepted/合并/UI验收。
+
+完整门禁反证了通用短路：原 `true` 完整认证及其证明生产副作用保持，`query-inputs` 始终执行。本轮不是所有消费者迁移完成。Store 原 inputVersion 包括 same-text overlay 版本/权威、成员及解析/命名空间代次，初始严格认证可捕获元数据，但不能注册 snapshot 权限；只有原查询上下文才可注册。它不是磁盘或 SDK 新鲜度证明，实际路径/源字节/SDK当前及最终围栏仍独立。未知生产者不能借这些元数据获准。

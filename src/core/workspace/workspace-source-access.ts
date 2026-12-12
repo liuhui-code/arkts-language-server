@@ -56,7 +56,9 @@ export class WorkspaceSourceAccess {
       ? { token, physical: path.resolve(root, relative) }
       : loaded?.available && loaded.diskFingerprint
         ? { token: loaded.diskFingerprint, physical: loaded.physicalPath } : undefined
-    if (!original || !isInside(root, original.physical)) return () => false
+    // Unknown catalog/loaded facts belong to the original dependency/SDK owner.
+    if (!original) return undefined
+    if (!isInside(root, original.physical)) return () => false
     const fields = original.token.split(":").map(Number)
     if (fields.length !== 5) return () => false
     return () => {

@@ -313,6 +313,7 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
 
   overlayFor(filePath: string) { this.operationControl.checkpoint(); return this.documents.overlayFor(filePath) }
   overlayState() { this.operationControl.checkpoint(); return this.documents.overlayState() }
+  inputVersion(root: string) { return this.membershipAccess.version(root) }
   checkpoint(): void { this.operationControl.checkpoint() }
 
   tokenFor(root: string, revision: number, file: string): ProjectFileAdmissionToken | undefined { return this.sourceAccess.tokenFor(root, revision, file) }

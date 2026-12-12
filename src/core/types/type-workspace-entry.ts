@@ -36,6 +36,8 @@ export interface WorkspaceEngineEntry extends SemanticManagedContext {
   anchorMemo: ReferenceAnchorMemo
 }
 
+export type PreparedQueryCertification = boolean | "query-inputs" | "committed-query"
+
 /** Existing-owner query intent is not a READY certificate or permission to ignore pressure. */
 export function queryWorkspaceReadiness(coordinator: SemanticCoordinator<WorkspaceEngineEntry>,
   workspace: SemanticWorkspaceView, mode: boolean | "query", hooks: {
@@ -86,7 +88,7 @@ export function queryWorkspaceReadiness(coordinator: SemanticCoordinator<Workspa
 /** Certification remains inside the caller's query lease and response interval. */
 export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
   workspace: SemanticWorkspaceView, run: (entry: WorkspaceEngineEntry) => Result,
-  certifyReadiness: boolean | "query-inputs", trace?: ReadinessTrace, checkpoint: () => void = () => {}, access?: ProjectFileAccessPort,
+  certifyReadiness: PreparedQueryCertification, trace?: ReadinessTrace, checkpoint: () => void = () => {}, access?: ProjectFileAccessPort,
   allowFullScopeFallback = true, semanticWork = certifyReadiness !== false): Result {
   const execute = (view: SemanticWorkspaceView): Result => withOperationScope(view, () => {
     const qualification = view as SemanticWorkspaceView & { [UNPROVEN_GLOBAL_INPUTS]?: boolean; [SEMANTIC_GROUP_OWNER]?: string }
@@ -99,7 +101,7 @@ export function runPreparedSemanticQuery<Result>(entry: WorkspaceEngineEntry,
     const result = run(entry)
     // The original committed Store receipt and the fences below authorize this reply.
     // Known changes and a restored global session still require their own certification.
-    if (certifyReadiness && (!committedInputsForRoot(view.rootPath) || entry.engine.hasReadinessRefreshIntent(true, certifyReadiness === true))) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
+    if (certifyReadiness && (certifyReadiness !== "committed-query" || !committedInputsForRoot(view.rootPath) || entry.engine.hasReadinessRefreshIntent(true, true))) certifyPreparedQuery(entry, view, trace, certifyReadiness === "query-inputs" ? certifyReadiness : "query")
     assertPreparedInputFence(entry, view, checkpoint, access, result)
     return result
   })

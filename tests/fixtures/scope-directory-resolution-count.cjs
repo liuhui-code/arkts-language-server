@@ -142,8 +142,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
             return clones.get(snapshot)
           }
         }
-        const tokenFor = SemanticDocumentStore.prototype.tokenFor;
-        SemanticDocumentStore.prototype.tokenFor = function(root, revision, file, ...args) {
+        const tokenFor = WorkspaceSourceAccess.prototype.tokenFor;
+        if (typeof tokenFor !== 'function') throw Error('actual source admission owner required');
+        WorkspaceSourceAccess.prototype.tokenFor = function(root, revision, file, ...args) {
           globalThis.__scopeRoleToken(file);
           return Reflect.apply(tokenFor, this, [root, revision, file, ...args])
         };

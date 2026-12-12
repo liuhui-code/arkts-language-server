@@ -20,7 +20,7 @@ import { canonicalTypeEngineOwner, typeContextResetReason } from "./type-context
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
 import { traceCompilerQuery, traceImplementationQuery, traceReferenceQuery, traceSemanticQuery } from "./compiler-query-timing.js"
 import { runWithSemanticLease } from "./semantic-query-lease.js"
-import { createWorkspaceEngineEntry, updateWorkspaceEngineEntry, runPreparedSemanticQuery, queryWorkspaceReadiness, prepareCompilerQueries, type WorkspaceEngineEntry } from "./type-workspace-entry.js"
+import { createWorkspaceEngineEntry, updateWorkspaceEngineEntry, runPreparedSemanticQuery, queryWorkspaceReadiness, prepareCompilerQueries, type WorkspaceEngineEntry, type PreparedQueryCertification } from "./type-workspace-entry.js"
 import {
   TypeScriptLanguageServiceEngine,
   type TypeScriptLanguageServiceEngineOptions,
@@ -207,7 +207,7 @@ export class SemanticTypeEngineRegistry {
     const scope = updateWorkspaceEngineEntry(entry, workspace, ++this.accessClock)
     const sourceContent = workspace.documents.find(document => document.path === workspace.state.path)?.content
     lease.release()
-    const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness: boolean | "query-inputs" = semanticWork, allowFullScopeFallback = true): Result => (
+    const withLease = <Result>(run: (current: WorkspaceEngineEntry) => Result, semanticWork = true, certifyReadiness: PreparedQueryCertification = semanticWork, allowFullScopeFallback = true): Result => (
       runWithSemanticLease(this.coordinator, rootPath, current => runPreparedSemanticQuery(current, workspace, run, certifyReadiness,
         this.options.references?.trace || process.env.ARKTS_SEMANTIC_QUEUE_TRACE === "1" ? this.options.onReferenceTrace : undefined, referenceCheckpoint(this.options.hostCancellationToken), this.projectFileAccess, allowFullScopeFallback, semanticWork), semanticWork && this.options.references?.l01RearmTrim === true,
         semanticWork && this.options.references?.l03CostAwareEviction === true, promoteRecency, current => ({ owner: current.engine, target: workspace.state.path, root: workspace.rootPath }))
@@ -271,8 +271,8 @@ export class SemanticTypeEngineRegistry {
         if (this.canReuseAnchor()) current.anchorMemo.capture(workspace, position, definitions)
         return mergeDefinitions(sourceContent && scope.status !== "unavailable"
           ? current.arkui.define(position, sourceContent) : [], definitions)
-      }),
-      typeDefinitions: (position) => withLease(current => current.engine.typeDefinitions(position)),
+      }, true, "committed-query"),
+      typeDefinitions: (position) => withLease(current => current.engine.typeDefinitions(position), true, "committed-query"),
       implementations: (position) => withLease(current => traceImplementationQuery(
         () => current.engine.implementations(position), () => current.engine.programFileStats(),
         this.options.references?.trace ? this.options.onReferenceTrace : undefined)),
@@ -318,7 +318,7 @@ export class SemanticTypeEngineRegistry {
       outgoingCalls: (position, item) => withLease(current => traced(current, "outgoingCalls", () => current.engine.outgoingCalls(position, item))),
       incomingCalls: (position, item) => withLease(current => traced(current, "incomingCalls", () => current.engine.incomingCalls(position, item))),
       documentSymbols: (position) => withLease(current => current.engine.documentSymbols(position)),
-      hover: (position) => withLease(current => current.engine.hover(position)),
+      hover: (position) => withLease(current => current.engine.hover(position), true, "committed-query"),
       rename: (position, newName) => withLease(current => traced(current, "rename", () => current.engine.rename(position, newName))),
       signatureHelp: (position, triggerReason) => (
         withLease(current => current.engine.signatureHelp(position, triggerReason))

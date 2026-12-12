@@ -338,7 +338,7 @@ export class TypeScriptLanguageServiceEngine {
       roots: this.hostRoots.metadataNames(), service: this.service, compilerOptions: this.options,
       sdk: this.sdkSelection, sdkRoots: this.sdkDeclarationPaths, sdkAmbientProfile: this.sdkAmbientProfile,
       witness: this.configurationWitness, resolver: this.packageResolver, readSourceFile: this.readSourceFile,
-      cancellation: this.host.getCancellationToken?.(), residentProofOwner: this.residentProofOwner, trace },
+      cancellation: this.host.getCancellationToken?.(), residentProofOwner: this.residentProofOwner, inputVersion: this.projectFileAccess?.inputVersion?.(workspace.canonicalRootId), trace },
       { status: this.projectMembershipStatus, revision: this.projectMembershipRevision, paths: this.projectMembershipPaths }, mode, sourceNamespace)
   }
 

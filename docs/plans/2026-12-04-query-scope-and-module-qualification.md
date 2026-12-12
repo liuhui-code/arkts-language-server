@@ -1,5 +1,12 @@
 # 实际范围准备与逐模块资格实施
 
+## 当前收尾状态（2026-12-12）
+
+PR125尚未合并。full18完整3107/3121、14FAIL；显式认证用途/原Store版本及来源所有权修正后156/156定向通过，最后metadata-only canonical访问52/52通过，fresh完整门禁待验收。Photos固定SDK缺失，未替换或冒称通过。仅Linux跳过；详见[集成报告](../reports/2026-12-05-query-scope-integration.md)。
+
+## 历史进度（以下旧完成标记只属于对应候选）
+
+
 Integration status: code556a8ae pushed, [PR125](https://github.com/liuhui-code/arkts-language-server/pull/125) DRAFT, NOT merged. Original6 non-Linux failures fixed31/31 and expanded native-proof boundaries61/61; final Mac full13 interrupted by original1GiB disk guard at773MB after821 PASS records (no assertion failures, no complete result). Windows CI install/reinstall/LSP smoke SUCCESS; remaining Linux job cancelled under user waiver. Current-candidate Photos not started. See [integration report](../reports/2026-12-05-query-scope-integration.md).
 
 Latest integration continuation: original six failures reproduced25/31 then fixed31/31 with unchanged assertions; additional strong/weak/native-proof boundaries61/61 and typecheck PASS. Final complete check and updated-identity Photos are PENDING; old full-final12 remains3096/3105 FAIL. See [integration report](../reports/2026-12-05-query-scope-integration.md).
