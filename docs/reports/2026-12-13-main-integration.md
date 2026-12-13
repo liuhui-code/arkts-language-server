@@ -49,6 +49,24 @@ The original full run continues collecting remaining failures; its already obser
 failures prevent a full-gate success claim. A clean full gate on the corrected head
 is required before integration is reported as validated.
 
+## Remaining legacy positive oracles
+
+The continuing run also exposed four project-snapshot seed definitions and two
+ArkUI resource definitions that still expected a blocking cold query. The snapshot
+fixture now uses the same bounded, observable semantic-port handoff as the owner
+probe; the resource transcript waits for the correlated public preparation and
+issues a new request. Configuration mutation, unsaved targets, symlink retargeting,
+UTF-16 edits and exact resource locations retain their original assertions.
+
+The ArkUI file was 776 lines. Its complete ten-test characterization was GREEN
+after the contract correction, before extraction. Provider unit oracles and framed
+LSP oracles now have separate files, sharing fixture/position helpers. After
+extraction, those tests plus the four project-snapshot cases passed 14/14, with zero
+skips/todo/cancelled. The explicit layer inventory passed 4/4 with the new file
+assigned and counted. Evidence: `integration-arkui-characterization-green.log`,
+`integration-legacy-oracles-green.log` and `integration-manifest-green.log` under
+the same `.bench/zed-completion-edits-20261213` directory.
+
 ## Existing file-size debt
 
 The branch still contains four handwritten files above 500 lines:

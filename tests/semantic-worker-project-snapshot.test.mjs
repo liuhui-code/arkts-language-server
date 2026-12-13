@@ -21,7 +21,7 @@ test("references source proof includes an unsaved project target absent on disk"
 })
 
 test("source proof rejects an overlay alias retargeted during candidate selection", async t => {
-  const { engine, document, release, audit, logs } = await createFixture(t)
+  const { engine, define, document, release, audit, logs } = await createFixture(t)
   engine.configureProject({ product: "default", targets: { alpha: "tablet" } })
   const query = { document: document("module/src/main/ets/Query.ets"),
     position: { line: 1, character: 18 }, includeDeclaration: true }
@@ -30,7 +30,7 @@ test("source proof rejects an overlay alias retargeted during candidate selectio
   const aliasPath = fileURLToPath(alias.uri)
   fs.symlinkSync(fileURLToPath(target.uri), aliasPath, "file")
   engine.sync(alias)
-  const definition = await bounded(engine.define(query), "original alias definition")
+  const definition = await bounded(define(query), "original alias definition")
   assert.deepEqual(normalize(definition.value), normalize([location(alias.uri, 0, 12, 17)]))
   const pending = engine.references(query)
   const settled = pending.then(value => ({ value }), error => ({ error }))
@@ -52,7 +52,7 @@ test("source proof rejects an overlay alias retargeted during candidate selectio
 })
 
 async function verifyProjectConfigurationSnapshot(t, mutateCaller = false, overlayTarget = false) {
-  const { engine, document, release, audit, logs } = await createFixture(t, overlayTarget)
+  const { engine, define, document, release, audit, logs } = await createFixture(t, overlayTarget)
   const configuration = { product: "default", targets: { alpha: "tablet" } }
   engine.configureProject(configuration)
   const query = { document: document("module/src/main/ets/Query.ets"),
@@ -64,7 +64,7 @@ async function verifyProjectConfigurationSnapshot(t, mutateCaller = false, overl
       "the target must exist only in the open document overlay")
     engine.sync(target)
   }
-  const definition = await bounded(engine.define(query), "selected-target definition")
+  const definition = await bounded(define(query), "selected-target definition")
   assert.deepEqual(normalize(definition.value), normalize([location(target.uri, 0, 12, 17)]),
     "the real Worker must select tablet before candidate-stage configuration capture")
   const pending = engine.references(query)
@@ -165,6 +165,7 @@ async function createFixture(t, overlayTarget = false) {
     'export { SemanticWorkerEngine } from "./src/semantic/semantic-worker-proxy.ts"',
     'export { SingleRootProjectResolver } from "./src/project/single-root-project-resolver.ts"',
     'export { createStructuredLogger } from "./src/observability/logger.ts"',
+    'export { followOwnerNavigation } from "./scripts/bench/query-layer-navigation.ts"',
   ].join("\n"), resolveDir: projectRoot }, outfile, bundle: true,
     platform: "node", format: "cjs", target: "node20" })
   const runtime = createRequire(import.meta.url)(outfile)
@@ -182,7 +183,12 @@ async function createFixture(t, overlayTarget = false) {
     uri: pathToFileURL(path.join(physicalWorkspace, name)).href,
     workspaceId: workspaceUri, version, text,
   })
-  return { engine, document, release,
+  const define = input => {
+    const query = { ...input, signal: AbortSignal.timeout(10_000) }
+    return runtime.followOwnerNavigation(() => engine.define(query), query,
+      (phase, details) => fs.appendFileSync(logPath, JSON.stringify({ event: phase, ...details }) + "\n"))
+  }
+  return { engine, define, document, release,
     audit: () => readEvents(auditPath), logs: () => readEvents(logPath) }
 }
 
