@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import path from "node:path"
 import test from "node:test"
@@ -15,7 +16,7 @@ test("first Worker bootstrap failure followed by direct definition permits finit
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "failed", 5000)
     await until(() => f.events().some(e => e.event === "semantic.worker.recovery.complete"), "bootstrap recovery")
     f.hold(31_000)
-    const response = await f.session.request("textDocument/definition", f.definition(), { timeoutMs: 40_000 })
+    const response = await preparedNavigation(f.session, "textDocument/definition", f.definition(), { timeoutMs: 40_000 })
     assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.unresponsive").length, 0)
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)

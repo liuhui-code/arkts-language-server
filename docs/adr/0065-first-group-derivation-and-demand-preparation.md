@@ -1,5 +1,7 @@
 # ADR0065：首次组派生复用与按需求准备
 
+2026-12-13：[ADR0068](0068-nonblocking-navigation-preparation.md)经用户授权将冷definition/typeDefinition改为暂不可用响应和原owner后台准备；不修改组资格、lease、单Worker和其他能力的等待合同。已实施并通过本地定向验证，验收边界见该ADR。
+
 - 日期：2026-12-03。
 - 状态：Proposed，用户已明确授权更新相关决定并实施P1/P2；不伪造独立审阅或Accepted。
 - 问题：NAV-REPEAT-001的首次方法路径，父47cad088叠加本地0062/0063/0064已验证候选。

@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -52,14 +53,14 @@ for (const [phase, replaceSdk, editFact] of [["roles", false, false], ["bindings
     assert.equal(firstCount, replaceSdk || editFact ? 2 : 1, "same inputs may resume; an SDK configuration replaces the old draft owner")
     if (editFact) assert.equal(roles.filter(row => row.file === roles[1].file).length, 1,
       "updating one changed fact must not discard another unchanged completed fact")
-    const result = await f.session.request("textDocument/typeDefinition", {
+    const result = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
     if (editFact) {
-      const current = await f.session.request("textDocument/typeDefinition", {
+      const current = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(input, input.indexOf("DraftGlobal") + 1) })
       assert.equal(current.error, undefined, JSON.stringify(current))
       assert.deepEqual(current.result, [{ uri: changedUri, range: {
@@ -79,7 +80,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`scope reuse skips re
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/typeDefinition", params)
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     const waitFor = async name => {
       const deadline = Date.now() + 5000
@@ -108,7 +109,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`scope reuse skips re
         "a committed repeated query must not re-enter the full physical scope walk")
       fs.rmSync(path.join(f.directory, "arm-scope-checkpoint"))
     }
-    const recovered = await f.session.request("textDocument/typeDefinition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, first.result)
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)

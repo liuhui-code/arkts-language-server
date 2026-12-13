@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { committedInputFixture } from "../support/committed-input-query-fixture.mjs"
 import { createReadinessFixture, initializeReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 const until = async (read, label) => {
   const deadline = performance.now() + 2500
@@ -37,11 +38,11 @@ const entered = x => fs.existsSync(path.join(x.f.directory, "group-first-entered
 const release = x => fs.writeFileSync(path.join(x.f.directory, "group-resume"), "released")
 const attempts = x => fs.readFileSync(path.join(x.f.directory, "group-attempts.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
 
-test("concurrent method queries share the opened group and cancel only one wait", { timeout: 30000 }, async t => {
+test("a cancelled completion waiter leaves the shared opened group usable by navigation", { timeout: 30000 }, async t => {
   const x = await controlled(t, "hold")
   await until(() => entered(x), "opened group must enter")
   const id = x.f.session.nextRequestId++
-  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: x.params })
+  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/completion", params: x.params })
   const second = x.define()
   x.f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
   assert.equal((await x.f.session.transport.response(id, 1500)).error?.code, -32800)
@@ -51,11 +52,11 @@ test("concurrent method queries share the opened group and cancel only one wait"
   assert.equal(x.f.events().filter(e => e.event === "semantic.group.preparation.started").length, 1)
 })
 
-test("all query waiters cancelling does not revoke the open document's preparation", { timeout: 30000 }, async t => {
+test("all completion waiters cancelling does not revoke the open document's preparation", { timeout: 30000 }, async t => {
   const x = await controlled(t, "hold")
   await until(() => entered(x), "opened group must enter")
   const id = x.f.session.nextRequestId++
-  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: x.params })
+  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/completion", params: x.params })
   x.f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
   assert.equal((await x.f.session.transport.response(id, 1500)).error?.code, -32800)
   release(x)
@@ -68,7 +69,7 @@ test("input replacement cannot publish the previous group receipt", { timeout: 3
   const x = await controlled(t, "hold")
   await until(() => entered(x), "opened group must enter")
   x.f.session.changeDocument({ uri: x.uri, version: 2, text: "\n" + x.main })
-  const response = x.f.session.request("textDocument/definition", {
+  const response = preparedNavigation(x.f.session, "textDocument/definition", {
     ...x.params, position: { ...x.params.position, line: 1 },
   })
   release(x)
@@ -149,7 +150,7 @@ test("the latest opened sibling and concurrent queries share one current stable 
   const text = "export class D { private parse(x:number){return x} run(){return this.parse(1)} }\n"
   x.f.session.openDocument({ uri, version: 1, text })
   const first = x.define()
-  const second = x.f.session.request("textDocument/definition", {
+  const second = preparedNavigation(x.f.session, "textDocument/definition", {
     textDocument: { uri }, position: { line: 0, character: text.lastIndexOf("parse") + 1 },
   })
   release(x)

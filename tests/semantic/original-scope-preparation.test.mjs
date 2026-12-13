@@ -27,15 +27,17 @@ test("automatic diagnosis hands a cold SDK-only original model to preparation be
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
 })
 
-test("an explicit low budget cannot evict prepared scope before its business successor", { timeout: 30000 }, async t => {
+test("an explicit low budget releases background scope and refuses repeated unavailable navigation", { timeout: 30000 }, async t => {
   const x = await originalScopeFixture(t, { env: { ARKTS_MEMORY_BUDGET_MB: "1",
     ARKTS_BENCHMARK_CONTROL: "1", ARKTS_L01_PRESSURE_ADMISSION: "1", ARKTS_L03_PRESSURE_WORKER_RECYCLE: "0" } })
   x.open()
   for (let i = 0; i < 2; i++) {
     const response = await x.define()
-    assert.equal(response.error, undefined, JSON.stringify(response))
-    assert.deepEqual(response.result, x.expected)
+    assert.equal(response.error?.code, -32803, JSON.stringify(response))
+    assert.equal(response.result, undefined)
   }
+  assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.complete").length, 1,
+    "an evicted scope must not produce an endless background-build/null loop on unchanged inputs")
   const owner = x.f.events().findLast(e => e.event === "semantic.context.create").contextSequence
   assert.deepEqual((await x.f.session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })).result,
     { applied: "level3" })
@@ -56,8 +58,8 @@ test("repeated identical scope demand terminates without a retry loop or Worker 
     const response = await x.define()
     assert.equal(response.error?.code, -32803, JSON.stringify(response))
     assert.equal(response.result, undefined)
-    assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.complete").length, request,
-      "one shared original preparation per logical request, never repeated admission of the same refusal")
+    assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.complete").length, 1,
+      "a repeated refusal on unchanged inputs cannot schedule more background builds")
   }
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
 })
@@ -66,7 +68,7 @@ test("all cancelled waiters release the producer's completed preparation and all
   const x = await controlled(t, "hold", { ARKTS_BENCHMARK_CONTROL: "1" })
   x.open()
   const id = x.f.session.nextRequestId++
-  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: x.params })
+  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/completion", params: x.params })
   await until(() => fs.existsSync(marker(x)), "shared producer must enter")
   x.f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
   assert.equal((await x.f.session.transport.response(id, 1500)).error?.code, -32800)
@@ -80,11 +82,11 @@ test("all cancelled waiters release the producer's completed preparation and all
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
 })
 
-test("original scope concurrent requests share preparation; cancelling one waiter leaves its sibling usable", { timeout: 30000 }, async t => {
+test("original scope completion and navigation share preparation with independent cancellation", { timeout: 30000 }, async t => {
   const x = await controlled(t, "hold")
   x.open()
   const id = x.f.session.nextRequestId++
-  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: x.params })
+  x.f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/completion", params: x.params })
   await until(() => fs.existsSync(marker(x)), "original scope must enter")
   const second = x.define()
   x.f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
@@ -98,7 +100,8 @@ test("original scope concurrent requests share preparation; cancelling one waite
 for (const mode of ["fail", "exit"]) test(`original scope ${mode} is retryable without a false success receipt`, { timeout: 30000 }, async t => {
   const x = await controlled(t, mode)
   x.open()
-  assert.ok((await x.define()).error)
+  assert.equal((await x.define()).result, null)
+  assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.failed").length, 1)
   assert.deepEqual((await x.define()).result, x.expected)
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, mode === "exit" ? 2 : 1)
 })
@@ -121,14 +124,14 @@ test("original scope prepare retains 1800s cap and still retires a truly unrespo
   assert.equal(timeout.preparation, true)
   assert.equal(timeout.limitMs, 1800000)
   clock(0); release(x)
-  assert.ok((await first).error)
+  assert.equal((await first).result, null)
   assert.deepEqual((await x.define()).result, x.expected)
 })
 
 import { moduleQualificationFixture } from "../support/module-qualification-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
-test("a valid empty answer in the prepared group hands genuine original expansion to preparation", { timeout: 30000 }, async t => {
+test("a valid empty answer in the prepared group never requests original expansion", { timeout: 30000 }, async t => {
   const x = await moduleQualificationFixture(t, "none")
   x.open()
   assert.deepEqual((await x.define()).result, x.expected)
@@ -136,6 +139,6 @@ test("a valid empty answer in the prepared group hands genuine original expansio
   x.f.session.changeDocument({ uri: x.uri, version: 2, text })
   const response = await x.f.session.request("textDocument/definition", { textDocument: { uri: x.uri }, position: positionAt(text, text.indexOf("missing") + 1) })
   assert.deepEqual(response.result, [], JSON.stringify(response))
-  assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.complete" && e.method === "define").length, 1)
+  assert.equal(x.f.events().filter(e => e.event === "semantic.scope.preparation.complete" && e.method === "define").length, 0)
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
 })

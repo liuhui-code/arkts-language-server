@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 test("a disk notification for the authoritative open overlay drains finite synchronization without retiring its Worker",
   { timeout: 25_000 }, async t => {
@@ -78,7 +79,7 @@ for (const changedAgain of [false, true]) test(changedAgain
     assert.equal(stopped.reason, "execution-deadline")
     assert.equal(stopped.limitMs, 2200)
     assert.equal(stopped.cancellationPolicy, "finish-sync")
-    const response = await f.session.request("textDocument/definition", {
+    const response = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 },
     })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -139,7 +140,7 @@ test("a completed save drain with a lost terminal retains the original bounded d
     assert.equal(stopped.cancellationPolicy, "settling")
     assert.equal(stopped.terminalState, "sent", "produced/sent is not a received terminal")
     assert.ok(fs.existsSync(path.join(f.directory, "finite-save-terminal-dropped.json")))
-    const response = await f.session.request("textDocument/definition", {
+    const response = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 },
     })
     assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))

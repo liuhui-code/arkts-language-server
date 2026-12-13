@@ -3,6 +3,55 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { committedInputFixture } from "../support/committed-input-query-fixture.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
+
+test("cold navigation has one terminal per caller and visible preparation without automatic replay", { timeout: 30000 }, async t => {
+  const x = await committedInputFixture(t, {
+    NODE_OPTIONS: "--require=" + JSON.stringify(path.resolve("tests/fixtures/open-group-preparation.cjs")),
+    ARKTS_TEST_GROUP_PREPARATION: "hold", ARKTS_SEMANTIC_QUEUE_TRACE: "1",
+  })
+  const { f } = x
+  try {
+    await until(() => fs.existsSync(path.join(f.directory, "group-first-entered")))
+    for (const id of [10, 11, 12]) send(f, id, id === 12 ? "textDocument/typeDefinition" : "textDocument/definition", x.params.position, x.uri)
+    for (const id of [10, 11, 12]) {
+      const response = await f.session.transport.response(id, 1500)
+      assert.equal(response.error, undefined, JSON.stringify(response))
+      assert.equal(response.result, null)
+    }
+    assert.equal(f.events().some(e => e.event === "semantic.group.preparation.complete"), false)
+    const progress = await f.session.transport.serverRequest("window/workDoneProgress/create", () => true)
+    f.session.transport.send({ jsonrpc: "2.0", id: progress.id, result: null })
+    const begin = await f.session.transport.progress(progress.params.token, m => m.params.value.kind === "begin")
+    assert.match(begin.params.value.title, /Preparing ArkTS navigation/)
+    const pending = await f.session.transport.notification("arkts/navigationPreparation", m => m.params.phase === "preparing")
+    assert.equal(pending.params.documentVersion, 1)
+    fs.writeFileSync(path.join(f.directory, "group-resume"), "released")
+    await f.session.transport.notification("arkts/navigationPreparation",
+      m => m.params.preparationId === pending.params.preparationId && m.params.phase === "settled")
+    await f.session.transport.progress(progress.params.token, m => m.params.value.kind === "end")
+    assert.deepEqual((await x.define()).result, x.expected)
+    assertSingleTerminals(f, [10, 11, 12])
+    assert.equal(f.events().filter(e => e.event === "semantic.group.preparation.started").length, 1)
+    assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
+  } finally { fs.writeFileSync(path.join(f.directory, "group-resume"), "released") }
+})
+
+test("a failed background navigation preparation is visible and does not become an empty success", { timeout: 30000 }, async t => {
+  const x = await committedInputFixture(t, {
+    NODE_OPTIONS: ["deferred-group-preparation.cjs", "open-group-preparation.cjs"]
+      .map(name => "--require=" + JSON.stringify(path.resolve("tests/fixtures", name))).join(" "),
+    ARKTS_TEST_DEFER_OPEN_PREPARATION: "1", ARKTS_TEST_GROUP_PREPARATION: "fail",
+  })
+  const response = await x.f.session.request("textDocument/definition", x.params)
+  assert.equal(response.error, undefined, JSON.stringify(response))
+  assert.equal(response.result, null)
+  await x.f.session.transport.notification("arkts/navigationPreparation", m => m.params.phase === "failed")
+  assert.equal(x.f.events().filter(e => e.event === "semantic.group.preparation.complete").length, 0)
+  assert.deepEqual((await x.define()).result, x.expected)
+  assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
+})
 
 test("overlapping identical definitions share one semantic query and keep every response",
   { timeout: 30_000 }, async t => {
@@ -70,12 +119,16 @@ test("dependency edits revoke shared navigation before same-source-version queri
     for (const id of [12, 13]) send(f, id, "textDocument/definition", position)
     for (const id of [10, 11]) {
       const old = await f.session.transport.response(id, 10_000)
-      assert.ok(old.error?.code === -32801 || (Array.isArray(old.result) && old.result.length === 0), JSON.stringify(old))
+      assert.ok(old.error?.code === -32801 || old.result === null, JSON.stringify(old))
     }
     for (const id of [12, 13]) {
       const fresh = await f.session.transport.response(id, 10_000)
       assert.equal(fresh.error, undefined, JSON.stringify(fresh))
-      assert.deepEqual(fresh.result, [{ uri: f.uri("Unopened.ets"), range: {
+      const current = fresh.result === null ? await preparedNavigation(f.session, "textDocument/definition", {
+        textDocument: { uri: f.uri("Main.ets") }, position,
+      }) : fresh
+      assert.equal(current.error, undefined, JSON.stringify(current))
+      assert.deepEqual(current.result, [{ uri: f.uri("Unopened.ets"), range: {
         start: { line: 1, character: 16 }, end: { line: 1, character: 28 },
       } }])
     }
@@ -111,12 +164,16 @@ for (const change of ["configuration", "close-reopen"]) {
       for (const id of [12, 13]) send(f, id, "textDocument/definition", position)
       for (const id of [10, 11]) {
         const old = await f.session.transport.response(id, 10_000)
-        assert.ok(old.error?.code === -32801 || (Array.isArray(old.result) && !old.result.length), JSON.stringify(old))
+        assert.ok(old.error?.code === -32801 || old.result === null, JSON.stringify(old))
       }
       for (const id of [12, 13]) {
         const fresh = await f.session.transport.response(id, 10_000)
         assert.equal(fresh.error, undefined, JSON.stringify(fresh))
-        assert.deepEqual(fresh.result, expected(f))
+        const current = fresh.result === null ? await preparedNavigation(f.session, "textDocument/definition", {
+          textDocument: { uri: f.uri("Main.ets") }, position,
+        }) : fresh
+        assert.equal(current.error, undefined, JSON.stringify(current))
+        assert.deepEqual(current.result, expected(f))
       }
       assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
       assertSingleTerminals(f, [10, 11, 12, 13])
@@ -220,7 +277,10 @@ test("a real SDK mutation after compiler lookup is rejected by the leased final 
     send(f, 11, "textDocument/definition", position)
     const recovered = await f.session.transport.response(11, 10_000)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
-    assert.deepEqual(recovered.result, expected(f))
+    assert.equal(recovered.result, null, "configuration preparation is a separate task, not an old-request replay")
+    assert.deepEqual((await preparedNavigation(f.session, "textDocument/definition", {
+      textDocument: { uri: f.uri("Main.ets") }, position,
+    })).result, expected(f))
     assertSingleTerminals(f, [10, 11])
   })
 

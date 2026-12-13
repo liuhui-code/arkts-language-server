@@ -4,6 +4,7 @@ import { WorkerPreparationLifetime, type WorkerPreparationConsumer } from "./wor
 
 interface GroupPort {
   readonly logger?: StructuredLogger
+  currentGeneration?(root: string): object | undefined
   document(uri: string): DocumentSnapshot | undefined
   group(document: DocumentSnapshot): string | undefined
   admit(root: string, foreground: boolean, signal?: AbortSignal): Promise<void>
@@ -26,22 +27,38 @@ export class WorkerGroupPreparation {
   private readonly revisions = new Map<string, object>()
   private readonly tasks = new Map<string, Attempt>()
   private readonly lifetimes = new Map<WorkerPreparationLifetime, string>()
-  private readonly completed = new Map<string, { revision: object; generation: WeakRef<object>; prepared: true }>()
+  private readonly completed = new Map<string, { revision: object; generation: WeakRef<object>; prepared: boolean }>()
   private readonly automatic = new Map<string, Promise<void>>()
+  private readonly automaticGenerations = new Map<string, object | undefined>()
   private readonly scheduled = new Map<string, ReturnType<typeof setImmediate>>()
   private disposed = false
   constructor(private readonly port: GroupPort) {}
   get active(): boolean { return this.tasks.size > 0 || this.lifetimes.size > 0 || this.automatic.size > 0 }
 
   /** Residency only. Input freshness and compiler synchronization still belong to the query. */
-  prepared(uri: string, version: number, generation: object): boolean {
-    const document = this.port.document(uri)
-    if (!document || document.version !== version) return false
+  prepared(uri: string, version: number, generation: object, source?: DocumentSnapshot): boolean {
+    const hint = this.residentKey(uri, version, generation, source)
+    return !!hint && !this.scheduled.has(hint.root) && !this.automatic.has(hint.root) && !this.tasks.has(hint.key)
+  }
+  /** A settled inapplicable attempt permits actual Worker admission, not a group
+   * success. An old continuation cannot hide a new generation's prepared owner. */
+  navigationAdmitted(uri: string, version: number, generation: object, source?: DocumentSnapshot): boolean {
+    const hint = this.residentKey(uri, version, generation, source, false)
+    if (!hint || this.scheduled.has(hint.root)) return false
+    const task = this.tasks.get(hint.key)
+    if (task?.generation === generation && !task.settled) return false
+    return !this.automatic.has(hint.root) || this.automaticGenerations.get(hint.root) !== undefined
+      && this.automaticGenerations.get(hint.root) !== generation
+  }
+  private residentKey(uri: string, version: number, generation: object, source?: DocumentSnapshot, preparedOnly = true) {
+    const document = this.port.document(uri) ?? source
+    if (!document || document.version !== version) return undefined
     const group = this.port.group(document)
-    if (!group) return false
+    if (!group) return undefined
     const key = document.workspaceId + "\n" + group
-    return !this.scheduled.has(document.workspaceId) && !this.automatic.has(document.workspaceId)
-      && !this.tasks.has(key) && this.completed.get(key)?.generation.deref() === generation
+    const receipt = this.completed.get(key)
+    return receipt?.generation.deref() === generation && (receipt.prepared || !preparedOnly
+      && receipt.revision === this.revision(document.workspaceId)) ? { root: document.workspaceId, key } : undefined
   }
 
   forget(uri: string, source?: DocumentSnapshot): void {
@@ -86,10 +103,11 @@ export class WorkerGroupPreparation {
         this.port.logger?.info("semantic.group.preparation.deferred", { rootUri: root, uri: document.uri,
           message: error instanceof Error ? error.message : String(error) })
       }).finally(() => {
-        if (this.automatic.get(root) === automatic) this.automatic.delete(root)
+        if (this.automatic.get(root) === automatic) { this.automatic.delete(root); this.automaticGenerations.delete(root) }
         if (!this.disposed && (revision !== this.revision(root) || this.interests.get(root) !== document.uri)) this.schedule(root)
       })
       this.automatic.set(root, automatic)
+      this.automaticGenerations.set(root, this.port.currentGeneration?.(root))
     }))
   }
   async join(uri: string, version: number, foreground: boolean, signal?: AbortSignal, consumer?: WorkerPreparationConsumer,
@@ -128,7 +146,7 @@ export class WorkerGroupPreparation {
       const task = this.port.prepare(document, controller.signal, foreground, lifetime.cell).then(async prepared => {
         const current = await this.port.generation(root, controller.signal)
         if (this.disposed || revision !== this.revision(root) || current !== generation) throw stale()
-        if (current && prepared) this.completed.set(key, { revision, generation: new WeakRef(current), prepared })
+        if (current) this.completed.set(key, { revision, generation: new WeakRef(current), prepared })
         this.port.logger?.info(prepared ? "semantic.group.preparation.complete" : "semantic.group.preparation.inapplicable", { rootUri: root, uri, version,
           durationMs: performance.now() - started })
       }, error => {
@@ -154,7 +172,7 @@ export class WorkerGroupPreparation {
     for (const lifetime of this.lifetimes.keys()) lifetime.revoke()
     for (const timer of this.scheduled.values()) clearImmediate(timer)
     for (const attempt of this.tasks.values()) { attempt.controller.abort(Object.assign(new Error("Group owner disposed"), { kind: "shutdown" })); attempt.lifetime.revoke() }
-    this.automatic.clear(); this.tasks.clear(); this.completed.clear(); this.interests.clear(); this.revisions.clear(); this.scheduled.clear()
+    this.automatic.clear(); this.automaticGenerations.clear(); this.tasks.clear(); this.completed.clear(); this.interests.clear(); this.revisions.clear(); this.scheduled.clear()
   }
 }
 function stale(): Error { return Object.assign(new Error("Group preparation input changed"), { code: "content-modified", kind: "content-modified" }) }

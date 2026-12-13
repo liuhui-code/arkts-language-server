@@ -3,18 +3,21 @@ import { WorkerPreparationLifetime, type WorkerPreparationConsumer } from "./wor
  * Waiter cancellation never cancels a task another waiter can still need. */
 export class WorkerScopePreparation {
   private readonly revisions = new Map<string, object>()
-  private readonly originalHints = new Map<string, { revision: object; generation: WeakRef<object> }>()
+  private readonly completed = new Map<string, { revision: object; generation: WeakRef<object> }>()
   private readonly tasks = new Map<string, { root: string; revision: object; generation: object | undefined;
     controller: AbortController; task: Promise<void>; lifetime: WorkerPreparationLifetime }>()
   private disposed = false
   constructor(private readonly onSettled: (root: string) => void = () => {}) {}
   get active(): boolean { return this.tasks.size > 0 }
   originalPrepared(root: string, generation: object | undefined): boolean {
-    const hint = this.originalHints.get(root)
+    return this.prepared(root, generation, "original")
+  }
+  prepared(root: string, generation: object | undefined, scope: string): boolean {
+    const hint = this.completed.get(root + "\n" + scope)
     return !!generation && hint?.generation.deref() === generation && hint.revision === this.revisions.get(root)
   }
   changed(root: string): void {
-    this.originalHints.delete(root)
+    for (const key of this.completed.keys()) if (key.startsWith(root + "\n")) this.completed.delete(key)
     this.revisions.set(root, {})
     for (const [key, task] of this.tasks) if (task.root === root) { task.controller.abort(stale()); task.lifetime.revoke(); this.tasks.delete(key) }
   }
@@ -28,7 +31,7 @@ export class WorkerScopePreparation {
     let attempt = this.tasks.get(key)
     if (attempt && attempt.generation !== generation) { this.changed(root); revision = this.revisions.get(root)!; attempt = undefined }
     if (!attempt) {
-      if (scope === "original") this.originalHints.delete(root)
+      this.completed.delete(key)
       const controller = new AbortController(), input = revision
       const lifetime = new WorkerPreparationLifetime(() => {
         if (this.tasks.get(key)?.lifetime === lifetime) this.tasks.delete(key)
@@ -36,7 +39,7 @@ export class WorkerScopePreparation {
       })
       const task = prepare(controller.signal, lifetime.cell).then(() => {
         if (this.disposed || this.revisions.get(root) !== input || current() !== generation) throw stale()
-        if (scope === "original" && generation) this.originalHints.set(root, { revision: input, generation: new WeakRef(generation) })
+        if (generation) this.completed.set(key, { revision: input, generation: new WeakRef(generation) })
       }).finally(() => lifetime.release())
       attempt = { root, revision, generation, controller, task, lifetime }
       this.tasks.set(key, attempt)
@@ -48,7 +51,7 @@ export class WorkerScopePreparation {
   dispose(): void {
     this.disposed = true
     for (const task of this.tasks.values()) { task.controller.abort(Object.assign(new Error("Scope owner disposed"), { kind: "shutdown" })); task.lifetime.revoke() }
-    this.tasks.clear(); this.revisions.clear(); this.originalHints.clear()
+    this.tasks.clear(); this.revisions.clear(); this.completed.clear()
   }
 }
 function stale(): Error { return Object.assign(new Error("Scope preparation input changed"), { code: "content-modified", kind: "content-modified" }) }

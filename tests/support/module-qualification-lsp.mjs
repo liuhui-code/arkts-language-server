@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { createReadinessFixture, initializeReadinessFixture } from "./semantic-readiness-lsp.mjs"
 import { positionAt } from "./resident-interactive-lsp.mjs"
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 
 export async function moduleQualificationFixture(t, fault = "target", { global = false, buildScripts = false, outside = false, env = {} } = {}) {
   const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
@@ -42,5 +43,5 @@ export async function moduleQualificationFixture(t, fault = "target", { global =
   const expected = [{ uri, range: { start: positionAt(main, main.indexOf("method")), end: positionAt(main, main.indexOf("method") + 6) } }]
   return { f, main, uri, params, expected, sources,
     open: () => f.session.openDocument({ uri, version: 1, text: main }),
-    define: () => f.session.request("textDocument/definition", params) }
+    define: () => preparedNavigation(f.session, "textDocument/definition", params) }
 }

@@ -17,7 +17,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 test("classifies every executable test entry exactly once in an explicit layer", () => {
   const audit = validateTestLayerManifest({ root: projectRoot, manifest: TEST_LAYER_MANIFEST })
 
-  assert.equal(audit.entryCount, 415)
+  assert.equal(audit.entryCount, 416)
   for (const name of ["auxiliary-preparation-admission", "first-navigation-derivation"])
     assert.equal(audit.assignments[`tests/semantic/${name}.test.mjs`], "protocol")
   assert.equal(audit.assignments["tests/loaded-fact-entry-snapshots.test.mjs"], "unit-contract")
@@ -33,6 +33,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   assert.equal(audit.assignments["tests/watched-source-batching.test.mjs"], "unit-contract")
   assert.equal(audit.assignments["tests/semantic/references-verifier-ownership.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-verifier-faults.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/semantic/references-cancellation-drain.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-lexical-probe-lifetime.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/resident-reference-preparation.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/final-source-observation.test.mjs"], "unit-contract")
@@ -397,7 +398,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   assert.deepEqual(audit.layerCounts, {
     "unit-contract": 164,
     protocol: 17,
-    "bundle-e2e": 226,
+    "bundle-e2e": 227,
     "artifact-e2e": 4,
     "sealed-artifact-e2e": 1,
     large: 1,

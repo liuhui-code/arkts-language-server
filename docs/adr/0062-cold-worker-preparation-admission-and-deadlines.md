@@ -1,5 +1,7 @@
 # ADR0062：冷Worker准备归属与独立执行期限
 
+2026-12-13：[ADR0068](0068-nonblocking-navigation-preparation.md)经用户授权修订definition/typeDefinition的前台等待合同；响应与原准备owner生命周期分离，期限和恢复政策保持。已实施并通过本地定向验证，验收边界见该ADR。
+
 - 日期：2026-12-02。
 - 状态：Proposed，用户已明确授权实现；**实际prepare默认1800秒是本日用户明确决定**。不将其余设计或未完成验收追认为Accepted。
 - 父版本：`47cad0881969f447ebca3c0ae58f93e9d1fa630f`（PR #122）。

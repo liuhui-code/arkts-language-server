@@ -1,5 +1,7 @@
 # ADR0067：实际查询范围准备与逐模块资格
 
+2026-12-13：[ADR0068](0068-nonblocking-navigation-preparation.md)落实有效空不触发original准备，并修订definition/typeDefinition的范围需求交接为非阻塞响应；其他能力保留本页有界后继。方案2执行隔离待审。
+
 - 日期：2026-12-04。
 - 状态：Proposed；用户明确授权实施两步，不伪造独立评审或Accepted。
 - 基线：bb795db。依据：[覆盖调研](../reports/2026-12-04-program-coverage-industry-review.md)、[模块/发现调研](../reports/2026-12-04-module-qualification-and-discovery-industry-review.md)。

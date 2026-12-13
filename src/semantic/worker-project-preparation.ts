@@ -8,6 +8,7 @@ import { workerRequestDocument, type SemanticWorkerDiskSource } from "./semantic
 import type { SemanticWorkerJsonValue, SemanticWorkerMethod, SemanticWorkerRequestArgsByMethod } from "./worker-protocol.js"
 import type { StructuredLogger } from "../observability/logger.js"
 import { isOpportunisticSemanticWorkerMethod } from "./semantic-request-lanes.js"
+import { NavigationPreparationPending, isNavigationRead } from "./navigation-preparation-pending.js"
 
 interface PreparationPort {
   readonly document?: (uri: string) => DocumentSnapshot | undefined
@@ -30,6 +31,7 @@ export class WorkerProjectPreparation {
   private readonly preparationRoots = new Set<string>()
   private readonly completedRoots = new Set<string>()
   private readonly listeners = new Set<(rootUri: string) => void>()
+  private readonly navigationTasks = new Set<Promise<void>>()
   private readonly lifetime = new AbortController()
   private readonly rootConfigurations = new Map<string, object>()
   private configuration = 0
@@ -38,6 +40,7 @@ export class WorkerProjectPreparation {
   private readonly groups: WorkerGroupPreparation
   constructor(private readonly port: PreparationPort) {
     this.groups = new WorkerGroupPreparation({ logger: port.logger,
+      currentGeneration: root => port.currentGeneration?.(root),
       document: uri => port.document?.(uri), group: document => port.group?.(document),
       admit: async (root, foreground, signal) => {
         await waitForTask(port.admitRecovery?.(foreground), signal)
@@ -71,7 +74,7 @@ export class WorkerProjectPreparation {
   async settled(rootUri: string): Promise<void> {
     await this.initializations.get(rootUri)?.then(() => {}, () => {})
   }
-  get active(): boolean { return this.initializations.size > 0 || this.groups.active || this.scopes.active }
+  get active(): boolean { return this.initializations.size > 0 || this.groups.active || this.scopes.active || this.navigationTasks.size > 0 }
   hasCompleted(rootUri: string): boolean { return this.completedRoots.has(rootUri) }
   configurationChanged(): void { this.configuration++; this.groups.configurationChanged(); for (const root of this.preparationRoots) this.scopes.changed(root) }
   onDidPrepare(listener: (rootUri: string) => void): () => void {
@@ -82,6 +85,7 @@ export class WorkerProjectPreparation {
     this.scopes.dispose(); this.groups.dispose(); this.rootConfigurations.clear()
     this.lifetime.abort(new Error("Semantic preparation owner disposed"))
     this.listeners.clear(); this.initializations.clear(); this.prepared.clear()
+    this.navigationTasks.clear()
     this.preparationRoots.clear(); this.completedRoots.clear()
   }
 
@@ -171,6 +175,27 @@ export class WorkerProjectPreparation {
     signal?: AbortSignal, diskSource?: SemanticWorkerDiskSource): Promise<SemanticWorkerJsonValue> {
     checkpoint(signal)
     const diskDocument = diskSource ? workerRequestDocument({ uri, diskSource }, rootUri, this.port.document?.(uri)) : undefined
+    // An isolated definition seed belongs to a complete references operation,
+    // whose existing bounded preparation/answer contract is unchanged.
+    const navigation = isNavigationRead(method) && !("isolate" in args && args.isolate === true)
+    if (navigation && expectedDocumentVersion !== null) {
+      const generation = this.port.currentGeneration?.(rootUri), receipt = this.prepared.get(rootUri)
+      const document = this.port.document?.(uri) ?? diskDocument
+      const current = generation && !this.initializations.has(rootUri) && receipt?.generation.deref() === generation
+        && receipt.configuration === this.configuration && receipt.rootConfiguration === this.rootConfigurations.get(rootUri)
+      if (!current || document && this.port.group?.(document)
+        && !this.groups.navigationAdmitted(uri, expectedDocumentVersion, generation!, diskDocument)) {
+        const task = (async () => {
+          await waitForTask(this.port.admitRecovery?.(true), this.lifetime.signal)
+          await this.wait(rootUri, true, this.lifetime.signal)
+          if (document && this.port.group?.(document)) {
+            await this.groups.join(uri, expectedDocumentVersion, true, this.lifetime.signal, undefined, diskDocument)
+          }
+        })()
+        this.port.logger?.info("navigation.preparation.pending", { rootUri, uri, method, version: expectedDocumentVersion })
+        throw this.navigationPending(rootUri, uri, expectedDocumentVersion, task)
+      }
+    }
     if (isOpportunisticSemanticWorkerMethod(method)) {
       // Opportunistic interest never joins cold preparation, creates a generation,
       // or obtains permission to probe an open recovery circuit.
@@ -185,7 +210,7 @@ export class WorkerProjectPreparation {
       try { return await this.send(method, rootUri, uri, expectedDocumentVersion, args, signal, diskSource, false) }
       catch (error) { if (["scope-preparation-required", "group-preparation-required", "document-preparation-required"].includes((error as { code?: string })?.code ?? "")) return null; throw error }
     }
-    if (method !== "semanticReadiness") {
+    if (method !== "semanticReadiness" && !navigation) {
       const foreground = method !== "diagnose"
       await waitForTask(this.port.admitRecovery?.(foreground), signal)
       await this.wait(rootUri, foreground, signal)
@@ -215,6 +240,27 @@ export class WorkerProjectPreparation {
       catch (error) {
         const code = (error as { code?: string })?.code
         if (code !== "scope-preparation-required" && code !== "group-preparation-required" && code !== "document-preparation-required") throw error
+        if (navigation) {
+          const version = diskSource ? 0 : expectedDocumentVersion ?? this.port.document?.(uri)?.version
+          if (version === undefined) throw error
+          const scopeKey = code === "document-preparation-required" ? "current\n" + uri : "original"
+          if (code !== "group-preparation-required" && this.scopes.prepared(rootUri, generation, scopeKey)) {
+            throw Object.assign(new Error("Prepared navigation scope is unavailable for the current inputs"), { code: "workspace-incomplete" })
+          }
+          const backgroundConsumer = new WorkerPreparationConsumer()
+          const task = (async () => {
+            if (code === "group-preparation-required") {
+              this.groups.forget(uri, diskDocument)
+              await this.groups.join(uri, version, true, this.lifetime.signal, backgroundConsumer, diskDocument)
+            } else {
+              await this.prepareScopeRequest(method, rootUri, uri, version,
+                code === "document-preparation-required" ? "current" : "original", generation,
+                backgroundConsumer, this.lifetime.signal, diskSource)
+            }
+          })().finally(() => backgroundConsumer.dispose())
+          this.port.logger?.info("navigation.preparation.pending", { rootUri, uri, method, version, reason: code })
+          throw this.navigationPending(rootUri, uri, version, task)
+        }
         const requestedScope = code === "group-preparation-required" ? "group" : code === "document-preparation-required" ? "current" : "original"
         // Only a genuinely wider original scope may follow an admitted local scope.
         // Repeated/smaller demands are terminal, never an unbounded retry policy.
@@ -243,6 +289,13 @@ export class WorkerProjectPreparation {
       this.prepared.set(rootUri, { ...original, rootWarmed: true })
     }
     return value
+  }
+
+  private navigationPending(rootUri: string, uri: string, version: number, task: Promise<void>): NavigationPreparationPending {
+    // Include the async admission prefix in quiescence, before a group task exists.
+    this.navigationTasks.add(task)
+    void task.finally(() => this.navigationTasks.delete(task)).catch(() => {})
+    return new NavigationPreparationPending(rootUri, uri, version, task)
   }
 
   private prepareScopeRequest(method: SemanticWorkerMethod, rootUri: string, uri: string, version: number,

@@ -21,14 +21,8 @@ export function runNavigationQuery(method: "define" | "typeDefinitions" | "imple
   return withSynchronousInputPreparation(() => {
     checkpoint(query.signal)
     ports.sync()
-    let prepared = ports.prepare(method === "implementations")
-    let definitions = prepared.engine[method](prepared.position)
-    if (method === "define" && definitions.length === 0) {
-      checkpoint(query.signal)
-      const complete = ports.prepare("definition-fallback")
-      definitions = complete.engine.define(complete.position)
-      prepared = complete
-    }
+    const prepared = ports.prepare(method === "implementations")
+    const definitions = prepared.engine[method](prepared.position)
     const root = prepared.position.workspaceRoot
     if (root) for (const file of new Set(definitions.map(target => target.path))) {
       if (prepared.engine.isLibrarySource?.(file)) continue

@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -18,9 +19,14 @@ test("a late background scope preparation cannot shrink the foreground original 
   f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: source })
   await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
   const params = { textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 3 } }
-  assert.equal((await f.session.request("textDocument/definition", params)).error?.code, -32803)
+  // Implementations explicitly owns the original domain. A missing definition
+  // alone must no longer cause the original-scope handoff under test here.
+  const unavailable = await f.session.request("textDocument/implementation", params)
+  assert.ok(unavailable.error, JSON.stringify(unavailable))
   fs.writeFileSync(file, "declare function unknownMember(): number\n")
-  const result = await f.session.request("textDocument/definition", params)
+  const prepared = await f.session.request("textDocument/implementation", params)
+  assert.equal(prepared.error, undefined, JSON.stringify(prepared))
+  const result = await preparedNavigation(f.session, "textDocument/definition", params)
   const witness = JSON.parse(fs.readFileSync(path.join(f.directory, "background-scope-handoff.json"), "utf8"))
   assert.equal(witness.controlledReplay, true)
   assert.equal(witness.outcome, "preparation-pending", "background execution must defer while the foreground scope lease is active")
@@ -28,7 +34,7 @@ test("a late background scope preparation cannot shrink the foreground original 
   const expected = [{ uri: f.uri("Repair.ts"), range: {
     start: { line: 0, character: 17 }, end: { line: 0, character: 30 } } }]
   assert.deepEqual(result.result, expected)
-  assert.deepEqual((await f.session.request("textDocument/definition", params)).result, expected)
+  assert.deepEqual((await preparedNavigation(f.session, "textDocument/definition", params)).result, expected)
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 2, text: source })
   const diagnostics = await f.session.transport.notification("textDocument/publishDiagnostics",
     message => message.params.uri === f.uri("Main.ets") && message.params.version === 2, 10000)

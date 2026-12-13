@@ -5,6 +5,7 @@ import test from "node:test"
 import { pathToFileURL } from "node:url"
 
 import { LspProcess, projectRoot } from "../support/lsp-process.mjs"
+import { preparedNavigationResponse } from "../support/prepared-navigation-lsp.mjs"
 
 test("resolves a definition through an import alias and barrel export", async (t) => {
   const server = new LspProcess()
@@ -56,7 +57,7 @@ test("resolves a definition through an import alias and barrel export", async (t
     },
   })
 
-  const response = await server.response(4)
+  const response = await preparedNavigationResponse(server, 4, "textDocument/definition", { textDocument: { uri: documentUri }, position: { line: 3, character: 10 } })
   const locations = Array.isArray(response.result) ? response.result : [response.result]
   assert.equal(locations.length, 1)
   assert.equal(locations[0].uri, pathToFileURL(targetPath).href)

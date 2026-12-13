@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
@@ -17,7 +18,7 @@ test("invalid module target remains diagnosable and config repair restores its m
   await x.f.session.transport.notification("textDocument/publishDiagnostics", message =>
     message.params.uri === uri && message.params.version === 1
       && !message.params.diagnostics.some(item => item.code === "arkts.project.configuration"), 10000)
-  const response = await x.f.session.request("textDocument/definition", { textDocument: { uri },
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri },
     position: positionAt(text, text.indexOf("method") + 1) })
   assert.deepEqual(response.result, [{ uri, range: {
     start: positionAt(text, text.indexOf("method")), end: positionAt(text, text.indexOf("method") + 6) } }])
@@ -40,7 +41,7 @@ test("concurrent disk targets in one group retain their own prepared coverage", 
   const x = await moduleQualificationFixture(t, "target")
   const file = "a/src/main/ets/Unused.ets", uri = x.f.uri(file), text = x.sources[file]
   const expected = [{ uri, range: { start: { line: 0, character: 13 }, end: { line: 0, character: 20 } } }]
-  const pending = Array.from({ length: 4 }, () => [x.define(), x.f.session.request("textDocument/typeDefinition",
+  const pending = Array.from({ length: 4 }, () => [x.define(), preparedNavigation(x.f.session, "textDocument/typeDefinition",
     { textDocument: { uri }, position: positionAt(text, text.indexOf("UnusedA") + 1) })]).flat()
   const responses = await Promise.all(pending)
   for (const [index, response] of responses.entries()) {
@@ -70,7 +71,7 @@ for (const fault of ["target", "dependency"]) test(`C depending on bad B (${faul
   const x = await moduleQualificationFixture(t, fault)
   const name = "c/src/main/ets/C.ets", text = x.sources[name], uri = x.f.uri(name)
   x.f.session.openDocument({ uri, version: 1, text })
-  const response = await x.f.session.request("textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.indexOf("method") + 1) })
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.indexOf("method") + 1) })
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.equal(response.result?.[0]?.uri, x.f.uri("b/src/main/ets/B.ets"))
   assert.equal(x.f.events().some(e => e.event === "semantic.group.preparation.complete" && e.uri === uri), false)
@@ -81,7 +82,7 @@ test("global input owned by failed B prevents an unsupported isolated model for 
   const x = await moduleQualificationFixture(t, "target", { global: true })
   const text = 'export const value: SharedGlobal = undefined as any\nvalue.method()\n'
   x.f.session.openDocument({ uri: x.uri, version: 1, text })
-  const response = await x.f.session.request("textDocument/definition", { textDocument: { uri: x.uri }, position: positionAt(text, text.indexOf("method") + 1) })
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri: x.uri }, position: positionAt(text, text.indexOf("method") + 1) })
   assert.equal(response.error?.code, -32803, JSON.stringify(response))
   assert.equal(response.result, undefined, "unproven globals cannot masquerade as an empty answer")
   assert.equal(x.f.events().some(e => e.event === "semantic.group.preparation.complete" && e.uri === x.uri), false)
@@ -89,7 +90,7 @@ test("global input owned by failed B prevents an unsupported isolated model for 
   fs.writeFileSync(path.join(x.f.workspace, "b/build-profile.json5"), '{targets:[{name:"default"}]}')
   x.f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
     params: { changes: [{ uri: x.f.uri("b/build-profile.json5"), type: 2 }] } })
-  const restored = await x.f.session.request("textDocument/definition", { textDocument: { uri: x.uri }, position: positionAt(text, text.indexOf("method") + 1) })
+  const restored = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri: x.uri }, position: positionAt(text, text.indexOf("method") + 1) })
   assert.equal(restored.error, undefined, JSON.stringify(restored))
   assert.equal(restored.result?.[0]?.uri, x.f.uri("b/src/main/ets/Global.d.ts"))
 })
@@ -127,7 +128,9 @@ test("invalid target configurations cannot merge unknown globals into original f
   change(["a", "c"])
   for (const [method, extra] of [["definition", {}], ["references", { context: { includeDeclaration: true } }],
     ["rename", { newName: "renamedMethod" }]]) {
-    const response = await x.f.session.request("textDocument/" + method, { ...x.params, ...extra })
+    const response = method === "definition"
+      ? await preparedNavigation(x.f.session, "textDocument/definition", x.params)
+      : await x.f.session.request("textDocument/" + method, { ...x.params, ...extra })
     assert.equal(response.error?.code, -32803, JSON.stringify(response))
     assert.equal(response.result, undefined, "an invalid target cannot publish a complete global answer")
   }
@@ -152,7 +155,7 @@ for (const fault of ["target", "dependency", "missing-profile"]) test(`repairing
     params: { changes: [{ uri: x.f.uri("b/" + config), type: fault === "missing-profile" ? 1 : 2 }] } })
   const name = "c/src/main/ets/C.ets", text = x.sources[name], uri = x.f.uri(name)
   x.f.session.openDocument({ uri, version: 1, text })
-  const response = await x.f.session.request("textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.indexOf("method") + 1) })
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.indexOf("method") + 1) })
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.equal(response.result?.[0]?.uri, x.f.uri("b/src/main/ets/B.ets"))
   assert.ok(x.f.events().some(e => e.event === "semantic.group.preparation.complete" && e.uri === uri), JSON.stringify(x.f.events().filter(e => e.event.startsWith("semantic.group."))))
@@ -211,7 +214,7 @@ test("a target outside selected source roots prepares its legal original model, 
   const x = await moduleQualificationFixture(t, "none", { outside: true })
   const name = "a/outside/Outside.ets", uri = x.f.uri(name), text = x.sources[name]
   x.f.session.openDocument({ uri, version: 1, text })
-  const response = await x.f.session.request("textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.lastIndexOf("method") + 1) })
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri }, position: positionAt(text, text.lastIndexOf("method") + 1) })
   assert.deepEqual(response.result, [{ uri, range: { start: positionAt(text, text.indexOf("method")), end: positionAt(text, text.indexOf("method") + 6) } }], JSON.stringify(response))
   assert.equal(x.f.events().some(e => e.event === "semantic.group.preparation.complete" && e.uri === uri), false)
   assert.ok(x.f.events().some(e => e.event === "semantic.scope.preparation.complete" && e.uri === uri && e.scope === "original"))
@@ -223,14 +226,14 @@ test("a target outside selected roots preserves ambient definitions and valid em
   const text = 'const value: SharedGlobal = undefined as any\nvalue.method()\n'
   x.f.session.openDocument({ uri, version: 1, text })
   const params = { textDocument: { uri }, position: positionAt(text, text.lastIndexOf("method") + 1) }
-  const response = await x.f.session.request("textDocument/definition", params)
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", params)
   const global = x.sources["b/src/main/ets/Global.d.ts"], offset = global.indexOf("method")
   assert.deepEqual(response.result, [{ uri: x.f.uri("b/src/main/ets/Global.d.ts"),
     range: { start: positionAt(global, offset), end: positionAt(global, offset + 6) } }], JSON.stringify(response))
   const edited = text.replace("method", "missing")
   x.f.session.changeDocument({ uri, version: 2, text: edited })
   for (let i = 0; i < 2; i++) {
-    const empty = await x.f.session.request("textDocument/definition", {
+    const empty = await preparedNavigation(x.f.session, "textDocument/definition", {
       textDocument: { uri }, position: positionAt(edited, edited.indexOf("missing") + 1) })
     assert.deepEqual(empty.result, [], JSON.stringify(empty))
   }
@@ -258,7 +261,7 @@ test("a complete group becoming partial retains local dependency navigation and 
   f.session.openDocument({ uri, version: 1, text: main })
   const expected = [{ uri: f.uri(folder + "/Box.ets"), range: {
     start: positionAt(box, box.indexOf("method")), end: positionAt(box, box.indexOf("method") + 6) } }]
-  const define = () => f.session.request("textDocument/definition", params)
+  const define = () => preparedNavigation(f.session, "textDocument/definition", params)
   const fresh = async () => {
     const first = await define()
     if (!first.error) return first

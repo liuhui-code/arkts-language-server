@@ -9,7 +9,10 @@ export interface GlobalDeclarationSummary {
 /** Top-level binding domains, not member bodies or a substitute for binding. */
 export function globalDeclarationSummary(source: ts.SourceFile): GlobalDeclarationSummary {
   const names = new Set<string>()
-  let complete = !((source as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] }).parseDiagnostics?.length)
+  const hasParseErrors = !!((source as ts.SourceFile & { parseDiagnostics?: readonly ts.Diagnostic[] }).parseDiagnostics?.length)
+  // Module-local recovery (for example `this.`) cannot introduce global names.
+  // Explicit global effects below retain the conservative parse-error fence.
+  let complete = ts.isExternalModule(source) || !hasParseErrors
   let plainDeclaration = source.isDeclarationFile && !ts.isExternalModule(source)
   const binding = (name: ts.BindingName): void => {
     if (ts.isIdentifier(name)) names.add(name.text)
@@ -36,12 +39,16 @@ export function globalDeclarationSummary(source: ts.SourceFile): GlobalDeclarati
   if (!ts.isExternalModule(source)) declarations(source.statements)
   const visit = (node: ts.Node): void => {
     if (ts.isModuleDeclaration(node) && (node.flags & ts.NodeFlags.GlobalAugmentation) !== 0) {
+      if (hasParseErrors) complete = false
       plainDeclaration = false
       if (node.body && ts.isModuleBlock(node.body)) declarations(node.body.statements)
       else complete = false
       return
     }
-    if (ts.isNamespaceExportDeclaration(node)) { plainDeclaration = false; names.add(node.name.text) }
+    if (ts.isNamespaceExportDeclaration(node)) {
+      if (hasParseErrors) complete = false
+      plainDeclaration = false; names.add(node.name.text)
+    }
     ts.forEachChild(node, visit)
   }
   visit(source)

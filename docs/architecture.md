@@ -1,5 +1,15 @@
 # Architecture and ownership
 
+[ADR0068](adr/0068-nonblocking-navigation-preparation.md) separates an actual empty definition
+from navigation inputs that still need preparation. Empty compiler answers do not trigger an
+original-workspace search. Cold definition/type-definition requests return unavailable/null while
+the existing project/group/scope owner prepares; a later request binds current inputs and queries
+again. Progress is observational and cannot replay an old navigation. The single semantic Worker
+and serial compiler ownership remain: isolating cold builds from hot queries is deferred for review.
+Implementation passed type checking, build, 136 focused public regressions and an actual API26/30K
+protocol smoke test. Full check:fast, daily deployment and continuous Zed UI acceptance remain open;
+see the [implementation evidence](reports/2026-12-13-nonblocking-navigation-implementation.md).
+
 The user-authorized [committed-input decision](adr/0064-committed-input-query-consistency.md)
 changes default synchronous interactive queries to read the Store's committed input version.
 Membership, overlay and resolver versions invalidate derived scope state; publication still checks

@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import path from "node:path"
 import fs from "node:fs"
@@ -32,10 +33,11 @@ test("a 1800-second preparation budget leaves the three-recovery limit and 180-s
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: "// corrected\n" + f.sources["Main.ets"] })
     f.fault("none", { remaining: 0, clockOffset: first + 179_000 - Date.now() })
     const query = { ...f.definition(), position: { line: 2, character: 23 } }
-    assert.ok((await f.session.request("textDocument/definition", query)).error, "rate window must still reject a probe")
+    assert.equal((await preparedNavigation(f.session, "textDocument/definition", query)).result, null)
+    await f.session.transport.notification("arkts/navigationPreparation", m => m.params.phase === "failed")
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 4)
     f.fault("none", { remaining: 0, clockOffset: first + 181_000 - Date.now() })
-    const recovered = await f.session.request("textDocument/definition", query)
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", query)
     assert.equal(recovered.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify({ recovered,
       lifecycle: f.events().filter(e => /recovery|unresponsive|failed/.test(e.event)).slice(-12) }))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.recovery.half-open").length, 1)
@@ -47,9 +49,9 @@ test("an ordinary definition retains its absolute 30-second execution deadline",
     const f = fixture(t)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete")
-    assert.equal((await f.session.request("textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
+    assert.equal((await preparedNavigation(f.session, "textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
     f.fault("checker", { method: "define", forceChecker: true })
-    const response = f.session.request("textDocument/definition", f.definition())
+    const response = preparedNavigation(f.session, "textDocument/definition", f.definition())
     await until(() => fs.existsSync(path.join(f.directory, "unresponsive-entered.json")), "ordinary checker execution")
     f.write("parent-clock.json", { offset: 30_001 })
     assert.ok((await response).error)
@@ -93,13 +95,13 @@ test("a second root's posted preparation retains the 180-second queue deadline w
       { uri: f.rootUri, name: "first" }, { uri: secondUri, name: "second" },
     ] })
     await until(f.entered, "first root preparation")
-    const response = f.session.request("textDocument/definition", {
+    const response = preparedNavigation(f.session, "textDocument/definition", {
       ...f.definition(), textDocument: { uri: secondUri + "/Main.ets" },
     })
     await until(() => f.events().some(e => e.event === "semantic.queue.send.returned"
       && e.rootUri === secondUri && e.method === "semanticReadiness"), "second root posted preparation")
     f.write("parent-clock.json", { offset: 181_000 })
-    assert.ok((await response).error)
+    assert.equal((await response).result, null)
     const timeout = f.events().find(e => e.event === "semantic.worker.unresponsive")
     assert.equal(timeout.reason, "queue-deadline")
     assert.equal(timeout.preparation, true)
@@ -118,7 +120,7 @@ test("the default real preparation may execute beyond 180 seconds without extend
     const terminal = await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase !== "started", 5000)
     assert.equal(terminal.params.phase, "complete", JSON.stringify(terminal))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
-    const response = await f.session.request("textDocument/definition", f.definition())
+    const response = await preparedNavigation(f.session, "textDocument/definition", f.definition())
     assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"))
   })
 
@@ -135,6 +137,6 @@ test("the default real preparation still retires its Worker at the absolute 1800
     assert.equal(timeout.reason, "execution-deadline")
     assert.equal(timeout.limitMs, 1_800_000)
     await until(() => f.events().some(e => e.event === "semantic.worker.recovery.complete"), "bounded recovery")
-    assert.equal((await f.session.request("textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
+    assert.equal((await preparedNavigation(f.session, "textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)
   })
