@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -113,9 +114,12 @@ export async function assertNavigation(session, fixture, {
   const uri = fixture.uri("ZConsumer.ets")
   const valueOffset = consumer.lastIndexOf("value")
   const query = async (method, offset, extra = {}) => {
-    const response = await session.request(`textDocument/${method}`, {
+    const params = {
       textDocument: { uri }, position: positionAt(consumer, offset + 1), ...extra,
-    }, { timeoutMs: 20_000 })
+    }
+    const response = await (["definition", "typeDefinition"].includes(method)
+      ? preparedNavigation(session, `textDocument/${method}`, params, { timeoutMs: 20_000 })
+      : session.request(`textDocument/${method}`, params, { timeoutMs: 20_000 }))
     assert.equal(response.error, undefined, JSON.stringify(response.error))
     return response.result
   }

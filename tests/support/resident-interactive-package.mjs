@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -22,6 +23,9 @@ export async function assertPackageEntryFreshness(t, policy, {
   fs.writeFileSync(path.join(fixture.workspace, "ZPackage.ets"), source)
   const uri = fixture.uri("ZPackage.ets")
   const query = text => ({ textDocument: { uri }, position: positionAt(text, offset(text)) })
+  const read = (session, params) => ["definition", "typeDefinition"].includes(method)
+    ? preparedNavigation(session, `textDocument/${method}`, params, { timeoutMs: 20_000 })
+    : session.request(`textDocument/${method}`, params, { timeoutMs: 20_000 })
   const oraclePayload = (index, text) => expected({ fixture, target: targets[index],
     name: `shared/${index ? "Second" : "First"}.ets`, source: text })
   fs.writeFileSync(manifest, "{ main: 'Second.ets' }")
@@ -30,7 +34,7 @@ export async function assertPackageEntryFreshness(t, policy, {
   cold.openDocument({ uri, version: 1, text: overlay })
   const coldErrors = (await diagnostic(cold, uri, 1)).params.diagnostics
   assert.deepEqual(coldErrors.map(item => item.code), [2322])
-  const oracle = await cold.request(`textDocument/${method}`, query(overlay), { timeoutMs: 20_000 })
+  const oracle = await read(cold, query(overlay))
   assert.equal(oracle.error, undefined, JSON.stringify(oracle.error))
   assert.deepEqual(normalize(oracle.result), oraclePayload(1, overlay))
   assert.deepEqual((await cold.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })
@@ -40,13 +44,13 @@ export async function assertPackageEntryFreshness(t, policy, {
   await warmAndPromote(session, fixture)
   session.openDocument({ uri, version: 1, text: source })
   assert.deepEqual((await diagnostic(session, uri, 1)).params.diagnostics, [])
-  const first = await session.request(`textDocument/${method}`, query(source), { timeoutMs: 20_000 })
+  const first = await read(session, query(source))
   assert.equal(first.error, undefined, JSON.stringify(first.error))
   assert.deepEqual(normalize(first.result), oraclePayload(0, source))
   fs.writeFileSync(path.join(fixture.workspace, "ZPackage.ets"), "export const diskOnly = 1\n")
   fs.writeFileSync(manifest, "{ main: 'Second.ets' }")
   session.changeDocument({ uri, version: 2, text: overlay })
-  let refreshed = await session.request(`textDocument/${method}`, query(overlay), { timeoutMs: 20_000 })
+  let refreshed = await read(session, query(overlay))
   let version = 2
   if (refreshed.error) {
     assert.equal(refreshed.error.code, -32803, JSON.stringify(refreshed.error))
@@ -54,7 +58,7 @@ export async function assertPackageEntryFreshness(t, policy, {
     session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: pathToFileURL(manifest).href, type: 2 }] } })
     session.changeDocument({ uri, version: ++version, text: overlay })
-    refreshed = await session.request(`textDocument/${method}`, query(overlay), { timeoutMs: 20_000 })
+    refreshed = await read(session, query(overlay))
   }
   assert.equal(refreshed.error, undefined, JSON.stringify(refreshed.error))
   assert.deepEqual(normalize(refreshed.result), normalize(oracle.result),

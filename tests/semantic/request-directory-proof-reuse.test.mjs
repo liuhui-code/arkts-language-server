@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -40,7 +41,7 @@ test("a request reuses witnessed directory presence beyond module-cache capacity
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: fixture.suite.sdk } } })
       session.openDocument({ uri, version: 1, text: source })
       const params = { textDocument: { uri }, position: positionAt(source, source.lastIndexOf("value")) }
-      const response = await session.request("textDocument/definition", params, { timeoutMs: 10_000 })
+      const response = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 10_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))
       assert.deepEqual(response.result, [{ uri, range: range(0, 13, 18) }])
       const diagnostic = await session.transport.notification("textDocument/publishDiagnostics",
@@ -109,7 +110,7 @@ test(`a ${opened ? "opened" : "never-opened"} caller's READY refresh retains unc
     const prepared = await session.request("arkts/semanticReadiness", { rootUri, prepare: true }, { timeoutMs: 20_000 })
     assert.equal(prepared.result?.semanticState, "ready", JSON.stringify(prepared))
     const params = { textDocument: { uri: uri("Query.ets") }, position: positionAt(source, source.lastIndexOf("value")) }
-    assert.deepEqual((await session.request("textDocument/definition", params)).result,
+    assert.deepEqual((await preparedNavigation(session, "textDocument/definition", params)).result,
       [{ uri: uri("Dependency.ets"), range: range(0, 13, 18) }])
     const rows = () => fs.readFileSync(path.join(fixture.directory, "module-resolution-io.jsonl"), "utf8")
       .trim().split("\n").filter(Boolean).map(JSON.parse)
@@ -118,7 +119,7 @@ test(`a ${opened ? "opened" : "never-opened"} caller's READY refresh retains unc
       '// current dependency 👩‍💻\nexport const value: string = "current"\n')
     session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: uri("Dependency.ets"), type: 2 }] } })
-    const current = await session.request("textDocument/definition", params, { timeoutMs: 20_000 })
+    const current = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 20_000 })
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual(current.result, [{ uri: uri("Dependency.ets"), range: range(1, 13, 18) }])
     const observations = rows().slice(offset)

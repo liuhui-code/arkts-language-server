@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -52,18 +53,28 @@ test(`initialization and queries reuse relative candidate evidence without hidin
       message => message.params.rootUri === rootUri && message.params.phase === "complete", 20_000)
     assert.equal(prepared.params.report.semanticState, "ready", JSON.stringify(prepared.params))
     const params = { textDocument: { uri: uri(queryFile) }, position: { line: prelude.length + 1, character: 30 } }
-    const response = await session.request("textDocument/definition", params)
+    const response = await preparedNavigation(session, "textDocument/definition", params)
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.equal(response.result.length, 1)
     assert.ok(response.result[0].uri.endsWith("/" + sharedModule + ".d.ts"))
     const probes = fs.readFileSync(path.join(directory, "relative-candidate.jsonl"), "utf8")
       .trim().split("\n").filter(Boolean).map(JSON.parse)
-    t.diagnostic(JSON.stringify({ repeatedRelativeImports: names.length, negativeCandidateProbes: probes.length, firstScope: probes[0]?.scope }))
-    // Projection adds one genuine SDK-only Program owner; each owner must still
-    // coalesce the sixty imports, and the original non-projected bounds stay fixed.
-    const maximumProbes = configured === "projected" ? 5 : configured ? 4 : 2
+    t.diagnostic(JSON.stringify({ repeatedRelativeImports: names.length, negativeCandidateProbes: probes.length,
+      scopeIds: probes.map(probe => probe.scope?.id), firstScope: probes[0]?.scope }))
+    // A handoff's fresh client query owns independent resolution evidence. A
+    // saturated cache may revisit each of its bounded scopes, never each import.
+    const maximumProbes = configured === "saturated" ? 6 : configured === "projected" ? 5 : configured ? 4 : 2
     assert.ok(probes.length > 0 && probes.length <= maximumProbes,
       `60 imports of one relative module must not repeat its same negative file probe (${probes.length})`)
+    if (configured === "saturated") {
+      const scopes = new Map()
+      for (const { scope } of probes) {
+        assert.ok(Number.isInteger(scope.id) && scope.id > 0)
+        scopes.set(scope.id, (scopes.get(scope.id) ?? 0) + 1)
+      }
+      assert.ok(scopes.size <= 4 && [...scopes.values()].every(count => count <= 2),
+        `independent scopes still coalesce all sixty imports: ${JSON.stringify([...scopes])}`)
+    }
     if (configured === "projected") assert.equal(typeof probes[0].scope?.candidateBytes, "number",
       "the actual first SDK Program must run inside its bounded resolution scope")
     // A previous negative .ets result must never hide the newly created,

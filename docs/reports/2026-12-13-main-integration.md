@@ -136,6 +136,21 @@ Logs for these runs are retained under the same local `.bench` directory. The
 initial full run is discovery evidence, including obsolete contract failures; it is
 not a clean full-gate pass. Final integration status must state that distinction.
 
+Further discovery controls: the complete scope lifecycle file passes 17/17,
+including the original complete-Program READY assertion. Relative candidate,
+identity formatting and request-directory proof files pass 11/11. The saturated
+candidate observer recorded actual scope IDs `[1,2,3,3,4,4]`: the fresh client
+handoff owns new evidence. Its oracle now bounds both the four independent scopes
+and at most two negative probes per scope across sixty imports, while the later
+SDK-file creation still must reject the old result. Other candidate bounds remain.
+Resident interactive input files pass 10/10 with exact SDK/package results and
+observable failed preparation for transient directory refusal. All these complete
+files have zero skips/todo/cancelled; their logs are `integration-final-scope-lifecycle.log`,
+`integration-resolution-oracles-confirmed.log` and `integration-resident-input-oracles-green.log`.
+
+The Windows install/reinstall/installed-LSP job for `fb2ace9` is GREEN. The Linux
+canonical release gate is still running. No Rust source is changed by this branch.
+
 ## Existing file-size debt
 
 The branch still contains four handwritten files above 500 lines:
