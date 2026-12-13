@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -39,7 +40,7 @@ test("request-scoped compiler resolution avoids repeated native directory lookup
       t.after(() => session.close().catch(() => {}))
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: fixture.suite.sdk } } })
       session.openDocument({ uri, version: 1, text: source })
-      const response = await session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(source, source.lastIndexOf("value")) }, { timeoutMs: 10_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))
       assert.deepEqual(response.result, [location(uri, 0, 13, 18)])
@@ -69,7 +70,7 @@ test("request-scoped compiler resolution avoids repeated native directory lookup
         params: { settings: { arkts: { sdk: { path: nextSdk } } } } })
       const current = `// recovered 👩‍💻\n${source}`
       session.changeDocument({ uri, version: 2, text: current })
-      const recovered = await session.request("textDocument/definition", { textDocument: { uri },
+      const recovered = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(current, current.lastIndexOf("value")) }, { timeoutMs: 10_000 })
       assert.equal(recovered.error, undefined, JSON.stringify(recovered.error))
       const offset = current.indexOf("value")

@@ -43,8 +43,8 @@ for (const word of words) {
     const end = { ...start, character: start.character + "neverQueried".length }
     const expected = [{ uri: f.uri(model.B.file), range: { start, end } }]
     f.report.observations.expected = expected
-    const first = await f.definition(model.A.file, query.line, query.character)
-    const repeated = await f.definition(model.A.file, query.line, query.character)
+    const first = await f.preparedDefinition(model.A.file, query.line, query.character)
+    const repeated = await f.preparedDefinition(model.A.file, query.line, query.character)
     f.report.observations.first = first
     f.report.observations.repeated = repeated
     f.report.observations.readiness = await f.readiness()

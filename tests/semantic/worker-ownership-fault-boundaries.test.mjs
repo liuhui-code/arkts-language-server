@@ -142,7 +142,7 @@ test("uncertain cleanup quarantines a Registry shared with a healthy semantic gr
   assert.ok(fault.projectBefore.some(row => row.physical === fs.realpathSync(path.join(f.workspace, "Alpha/src/main/ets/A.ets")) && row.refs === 1))
   assert.equal((await f.readiness()).result?.semanticState, "ready")
   for (const name of modules) {
-    const response = await f.definition(name + "/src/main/ets/A.ets", name === "Beta" ? 2 : 1, 20)
+    const response = await f.preparedDefinition(name + "/src/main/ets/A.ets", name === "Beta" ? 2 : 1, 20)
     assert.deepEqual(response.result, [{ uri: f.uri(name + "/src/main/ets/A.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 22 } } }])
   }

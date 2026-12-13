@@ -148,7 +148,7 @@ observable failed preparation for transient directory refusal. All these complet
 files have zero skips/todo/cancelled; their logs are `integration-final-scope-lifecycle.log`,
 `integration-resolution-oracles-confirmed.log` and `integration-resident-input-oracles-green.log`.
 
-The Windows install/reinstall/installed-LSP job for `fb2ace9` is GREEN. The Linux
+The Windows install/reinstall/installed-LSP job for production head `119fd24` is GREEN. The Linux
 canonical release gate is still running. No Rust source is changed by this branch.
 
 ## Further pressure and completion integration
@@ -191,8 +191,38 @@ public transcript. Context lifecycle characterization passes 18/18 after fencing
 SDK preparation before testing unleased explicit eviction; its UTF-16 range helpers
 are extracted. Recycle permission gates have a separate public transcript file.
 These are cohesive extractions from existing 500+ line files; inventory records
-424 executable files, including 235 bundle entries. Final extraction rerun is
-recorded separately below when complete.
+424 executable files, including 235 bundle entries. Final extraction, inventory,
+feature-evidence and Worker transcript rerun passes 71/71
+(`integration-final-extraction-green.log`). Further complete files pass 15/15 for
+versioned overlay/disk snapshots, 15/15 for unresponsive recovery, 16/16 for watch
+registration gaps, 21/21 for replay/ownership/SDK configuration, 6/6 for physical
+retirement, and 6/6 for native directory/input-hash proof reuse. Logs are
+`integration-versioned-overlay-green.log`, `integration-unresponsive-final-green.log`,
+`integration-watch-gap-green.log`, `integration-worker-replay-model-green.log`,
+`integration-worker-retirement-green.log` and `integration-resident-proof-final-green.log`.
+Every listed complete-file rerun has zero skips, todo and cancellations.
+
+The recovered-answer audit exposes an explicit `preparedDefinition` helper while
+its raw `definition` and generic requests retain their original behavior. It
+records each fresh framed request and never retries a real error. The corrupt-cell
+control warms its navigation first, then forces the actual checker bind to corrupt
+that job's real cancellation cell; the expected fatal error/recovery remains.
+The physical-retirement cancellation test now cancels a genuinely waiting public
+hover; the cold-navigation test separately verifies its already completed null
+response and later exact fresh definition.
+
+The initial discovery `pnpm check:fast` has now exited 1: 3133 cases, 2740 passes,
+393 failures. This is an old-contract discovery run whose inputs changed during
+execution, **not a clean full-gate result**. Follow-up focused runs above are GREEN.
+A name cross-check finds passing follow-up evidence for 391 original failure names;
+two tests were renamed to state explicit manifest recertification and completed
+cold-navigation cancellation. This cross-check is triage evidence, not a substitute
+for running the final whole suite. Two already failed, outdated test processes
+hung in teardown; only those proven runner-owned subtrees were stopped, with fresh
+full-file GREEN replacements. Their records are
+`integration-discovery-cleanup-stop.json` and `integration-versioned-discovery-cleanup-stop.json`.
+The final-source build and type check pass. The clean canonical CI remains pending;
+no complete green full-gate result is claimed.
 
 ## Existing file-size debt
 
