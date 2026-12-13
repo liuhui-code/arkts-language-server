@@ -1,5 +1,8 @@
 # Zed Local Beta smoke record
 
+Current `.ts`/`.ets` ownership is described in [the language routing guide](zed-language-routing.md).
+The record below retains the original 2026-09-03 `.ets` smoke evidence.
+
 Date: 2026-09-03 (Asia/Shanghai)
 
 This is the manual host integration gate that complements the deterministic

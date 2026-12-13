@@ -158,6 +158,12 @@ Evidence: [OP03a RED/GREEN and current related regression](tdd/op03a-completion-
 
 ## Module boundaries
 
+The standalone [index CLI and diagnostic contract](tools/index-cli.md) exposes existing
+versioned native maintenance and read queries without starting the semantic compiler.
+Its status/doctor observe a new CLI session; offline PID log summaries carry evidence
+limits and never assert live Worker state. The same document defines the user-incident
+to architecture-owner, public regression, real-project replay and installation feedback loop.
+
 ```text
 src/lsp              LSP lifecycle, capability mapping, request freshness
 src/contracts        editor-neutral snapshots and ports

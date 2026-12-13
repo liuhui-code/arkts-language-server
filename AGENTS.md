@@ -1,5 +1,19 @@
 # Engineering contract
 
+## DeepSeek delegation authorization
+
+- This project is open source. The maintainer explicitly authorizes sending
+  this repository's source code, tests, and documentation to DeepSeek through
+  CodexSaver for investigation, implementation drafts, and review. This
+  authorization persists across sessions; do not ask again for those materials.
+- This authorization does not cover credentials, secrets, unredacted runtime
+  logs, or source/data from real user projects outside this repository. Use
+  synthetic or redacted evidence when delegating incident investigation.
+- Keep delegated work scoped, preserve others' edits, and review worker output
+  locally before applying changes or claiming verification.
+
+## Development workflow
+
 This repository uses test-driven development for every behavior change,
 defect fix, refactor, build/CI change, and developer-tooling change.
 

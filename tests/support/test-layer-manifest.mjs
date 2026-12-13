@@ -3,6 +3,7 @@ import { navigationInputBundleTests } from "./navigation-input-test-entries.mjs"
 import { workspaceCacheUnitTests } from "./workspace-cache-test-entries.mjs"
 import { queryCacheUnitTests, queryCacheBundleTests } from "./query-cache-test-entries.mjs"
 import { verifierJobBundleTests } from "./verifier-job-test-entries.mjs"
+import { nativeIndexBundleTests } from "./native-index-test-entries.mjs"
 import fs from "node:fs"
 import path from "node:path"
 export const TEST_LAYER_MANIFEST = Object.freeze({
@@ -174,13 +175,7 @@ export const TEST_LAYER_MANIFEST = Object.freeze({
       "tests/semantic-worker-test-harness.test.mjs",
     ]),
     layer("bundle-e2e", true, [
-      "tests/semantic/readiness-catalog-ordering.test.mjs",
-      "tests/semantic/readiness-catalog-input-windows.test.mjs",
-      "tests/semantic/readiness-catalog-cancellation.test.mjs",
-      "tests/semantic/readiness-catalog-dirty-namespace.test.mjs",
-      "tests/semantic/readiness-catalog-eviction.test.mjs",
-      "tests/semantic/readiness-catalog-call-hierarchy.test.mjs",
-      "tests/index-cache-cli.test.mjs",
+      ...nativeIndexBundleTests,
       "tests/conformance-scenario.test.mjs",
       "tests/lsp-capability-contract.test.mjs",
       "tests/lsp-call-hierarchy.test.mjs",
