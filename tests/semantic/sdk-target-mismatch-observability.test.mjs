@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -21,7 +22,7 @@ test("SDK target mismatch identifies required and installed API while keeping lo
     assert.equal(ready.params.report.semanticState, "partial", JSON.stringify(ready.params))
     assert.ok(ready.params.report.availableCapabilities.includes("definition"))
     assert.ok(!ready.params.report.readyCapabilities.includes("references:includeDeclaration=true"))
-    const response = await f.session.request("textDocument/definition", {
+    const response = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: { line: 1, character: 24 } })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Unopened.ets`),

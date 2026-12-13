@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -14,7 +15,7 @@ test("a disk definition refreshes its explicit READY session after a watched dep
     const prepared = await session.request("arkts/semanticReadiness", { rootUri, prepare: true }, { timeoutMs: 20_000 })
     assert.equal(prepared.result?.semanticState, "ready", JSON.stringify(prepared))
     const params = { textDocument: { uri: uri("Main.ets") }, position: { line: 1, character: 23 } }
-    const baseline = await session.request("textDocument/definition", params)
+    const baseline = await preparedNavigation(session, "textDocument/definition", params)
     assert.deepEqual(baseline.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 },
     } }])
@@ -23,7 +24,7 @@ test("a disk definition refreshes its explicit READY session after a watched dep
       params: { changes: [{ uri: uri("Unopened.ets"), type: 2 }] } })
     const revoked = await session.request("arkts/semanticReadiness", { rootUri, prepare: false })
     assert.notEqual(revoked.result?.semanticState, "ready", JSON.stringify(revoked))
-    const response = await session.request("textDocument/definition", params)
+    const response = await preparedNavigation(session, "textDocument/definition", params)
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 },
@@ -63,7 +64,7 @@ test("a diagnostic after a disk edit preserves explicit READY intent for the nex
     const updating = await session.request("arkts/semanticReadiness", { rootUri, prepare: false })
     assert.notEqual(updating.result?.semanticState, "ready", "background diagnostics must not certify the root")
     assert.ok(!events().slice(before).some(event => event.event.startsWith("semantic.readiness.input-check.")))
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: document.uri }, position: { line: 1, character: 23 },
     })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -171,7 +172,7 @@ test(`a disk diagnostic's transferred READY intent cannot survive actual ${level
     assert.notEqual(pressured.result?.semanticState, "ready", JSON.stringify(pressured))
     assert.ok(events().some(event => event.event === `semantic.context.${action}` && event.reason === `memory-${level}`))
     const before = events().length
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: document.uri }, position: { line: 1, character: 23 },
     })
     assert.equal(response.error, undefined, JSON.stringify(response))

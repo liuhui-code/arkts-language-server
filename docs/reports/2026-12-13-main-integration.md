@@ -151,9 +151,52 @@ files have zero skips/todo/cancelled; their logs are `integration-final-scope-li
 The Windows install/reinstall/installed-LSP job for `fb2ace9` is GREEN. The Linux
 canonical release gate is still running. No Rust source is changed by this branch.
 
+## Further pressure and completion integration
+
+Parent revision: `e818f1653d4cdd2b4556241b89c454e298f6a599`.
+The original fast run also found stale completed-scope hints after explicit L2
+trimming. The public `semantic-l2-rearm-witness` transcript was RED at its post-trim
+navigation, then GREEN 9/9 after clearing completed hints for both explicit L2 and
+L3. Active preparation leases are preserved. Build succeeded with pinned Node 20.
+The focused command was `node --test tests/semantic/semantic-l2-rearm-witness.test.mjs`;
+log: `integration-l2-scope-reset-green.log`.
+
+Full pressure-admission, current READY intent, cancellation and 80 independent
+consumer transcripts pass 53/53 (`integration-pressure-current-inputs-green.log`).
+Persistent artificial 1/64 MiB controls cannot retain a model between a cold
+navigation response and its fresh client query. Their secondary health oracle now
+uses a blocking public hover while their exact references, admission rejection,
+no-partial-results, batch counts, cancellation and versioned diagnostics remain.
+Normal-budget navigation and post-replacement definition locations remain exact.
+The explicit interactive replacement test controls a finite budget window, records
+actual RSS/thread identities and restores normal budget before the fresh queries;
+all nine interactive transcripts pass (`integration-resident-interactive-window-green.log`).
+The automatic references retirement control still verifies real replacement and
+exact references, without first requiring a persistent navigation lease at 64 MiB.
+
+SDK candidate observations identify four independent synchronous scopes after the
+client handoff. Sixty imports yield five positive and five negative real probes,
+with at most two of each per scope; the higher-priority SDK creation refusal is
+unchanged. SDK candidate and namespace lifecycle files pass 18/18
+(`integration-sdk-namespace-green.log`). Unnotified package manifest changes still
+refuse the old result; explicit public preparation recertifies exact resolutions.
+The unopened-source file passes all its public transcripts, including root/symlink
+escapes, cancellations and final disk return fences (`integration-unopened-source-green.log`).
+
+The original 17-case semantic characterization file is GREEN before extraction
+(`integration-lifecycle-confirmed.log`, cases 27–43). Completion list, member,
+auto-import and edit transcripts now have separate files, with their same names
+and assertions. The advertised completion-resolve evidence points to its moved
+public transcript. Context lifecycle characterization passes 18/18 after fencing
+SDK preparation before testing unleased explicit eviction; its UTF-16 range helpers
+are extracted. Recycle permission gates have a separate public transcript file.
+These are cohesive extractions from existing 500+ line files; inventory records
+424 executable files, including 235 bundle entries. Final extraction rerun is
+recorded separately below when complete.
+
 ## Existing file-size debt
 
-The branch still contains four handwritten files above 500 lines:
+Among files changed by this branch, four pre-existing handwritten files remain above 500 lines:
 
 - `src/core/types/typescript-language-service.ts`: 2769 lines.
 - `src/core/workspace/document-store.ts`: 1483 lines.

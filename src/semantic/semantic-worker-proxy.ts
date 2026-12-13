@@ -153,7 +153,7 @@ export class SemanticWorkerEngine implements Contract.SemanticEnginePort, Semant
 
   applyMemoryPressure(level: "level2" | "level3"): void {
     this.#referenceResults.clear()
-    if (level === "level3") this.#preparation.forgetReleasedScopes()
+    this.#preparation.forgetReleasedScopes()
     this.#host.sendControl({ control: "applyMemoryPressure", value: level })
   }
 

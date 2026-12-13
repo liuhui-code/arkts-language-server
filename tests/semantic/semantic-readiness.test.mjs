@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
@@ -23,7 +24,7 @@ test("an immediate ordinary body edit query certifies its new overlay without an
     assert.equal(initial.result?.semanticState, "ready", JSON.stringify(initial))
     const edited = original.replace("return 1", "return 2")
     session.changeDocument({ uri: uri("Main.ets"), version: 2, text: edited })
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") },
       position: positionAt(edited, edited.lastIndexOf("neverQueried") + 1),
     }, { timeoutMs: 5_000 })
@@ -73,7 +74,7 @@ test("an edited missing dependency stays degraded and its immediate repaired que
     assert.equal(initial.result?.semanticState, "ready", JSON.stringify(initial))
     const missing = original + "import type { Absent } from './AbsentInput'\n"
     session.changeDocument({ uri: uri("Main.ets"), version: 2, text: missing })
-    const query = text => session.request("textDocument/definition", { textDocument: { uri: uri("Main.ets") },
+    const query = text => preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri("Main.ets") },
       position: positionAt(text, text.lastIndexOf("marker") + 1) }, { timeoutMs: 5_000 })
     const expected = [{ uri: uri("Main.ets"), range: {
       start: { line: 2, character: 13 }, end: { line: 2, character: 19 },
@@ -132,7 +133,7 @@ test("L08 complete SDK definitions bound expected missing-path lstat exception a
     await session.transport.progress(create.params.token, message => message.params.value.kind === "end", 10_000)
     const uri = fixture.uri("Main.ets")
     session.openDocument({ uri, version: 1, text: source })
-    const response = await session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(source, source.lastIndexOf("ProbeValue39") + 1) }, { timeoutMs: 5_000 })
     assert.equal(response.error, undefined, JSON.stringify(response.error))
     assert.deepEqual(response.result, [{ uri: new URL(`file://${path.join(api, "@ohos.absence39.d.ts")}`).href,
@@ -172,7 +173,7 @@ test("the exact missing Settings SDK module resolves when its declaration is act
     const diagnostics = await session.transport.notification("textDocument/publishDiagnostics",
       message => message.params.uri === uri("Main.ets") && message.params.version === 1, 10_000)
     assert.deepEqual(diagnostics.params.diagnostics, [])
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") }, position: positionAt(source, source.indexOf("rowCount") + 1),
     })
     assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -316,7 +317,7 @@ test("cancelling a preparation waiter preserves its project-owned compiler input
     const diagnostics = await session.transport.notification("textDocument/publishDiagnostics",
       message => message.params.uri === uri("Main.ets") && message.params.version === 1, 10_000)
     assert.ok(diagnostics.params.diagnostics.some(item => item.code === 2322))
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") }, position: positionAt(source, source.lastIndexOf("neverQueried") + 1),
     })
     assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -349,7 +350,7 @@ test("missing dependency input cannot become ready while ordinary source diagnos
     const complete = await session.request("arkts/semanticReadiness", { rootUri, prepare: true }, { timeoutMs: 20_000 })
     assert.equal(complete.result?.semanticState, "ready", JSON.stringify(complete))
     assert.equal(complete.result.coverage.dependenciesComplete, true)
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") },
       position: positionAt(source, source.lastIndexOf("neverQueried") + 1),
     })
@@ -431,7 +432,7 @@ test("an ordinary overlay edit invalidates the old ready proof and refresh binds
     const callerDiagnostic = await session.transport.notification("textDocument/publishDiagnostics",
       message => message.params.uri === uri("Main.ets") && message.params.version === 1, 10_000)
     assert.deepEqual(callerDiagnostic.params.diagnostics, [])
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") },
       position: positionAt(sources["Main.ets"], sources["Main.ets"].lastIndexOf("neverQueried") + 1),
     })
@@ -479,7 +480,7 @@ test("target-independent preparation binds a complete current official Program b
       message => message.params.uri === uri("Main.ets") && message.params.version === 1, 10_000)
     assert.deepEqual(diagnostics.params.diagnostics, [])
     const offset = sources["Main.ets"].lastIndexOf("neverQueried")
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") }, position: positionAt(sources["Main.ets"], offset + 1),
     })
     assert.equal(definition.error, undefined, JSON.stringify(definition.error))

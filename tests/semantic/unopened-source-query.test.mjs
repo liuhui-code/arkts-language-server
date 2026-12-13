@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -339,9 +340,9 @@ test("direct disk definitions reject root escapes and non-files without poisonin
         textDocument: { uri: uri(name) }, position: { line: 1, character: 1 },
       })
       assert.equal(rejected.error, undefined, JSON.stringify(rejected))
-      assert.deepEqual(rejected.result, [], `${name} cannot become a workspace disk source`)
+      assert.equal(rejected.result, null, `${name} cannot become a workspace disk source`)
     }
-    const current = await session.request("textDocument/definition", {
+    const current = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") },
       position: { line: 1, character: sources["Main.ets"].split("\n")[1].indexOf("neverQueried") + 1 },
     })

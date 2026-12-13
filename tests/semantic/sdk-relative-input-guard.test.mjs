@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -40,7 +41,7 @@ test("SDK relative candidates keep genuine load observations and reject later cr
       t.after(() => session.close().catch(() => {}))
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: fixture.suite.sdk } } })
       session.openDocument({ uri, version: 1, text: source })
-      const response = await session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(source, source.lastIndexOf("value")) }, { timeoutMs: 10_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))
       assert.deepEqual(response.result, [{ uri, range }])
@@ -65,7 +66,7 @@ test("SDK relative candidates keep genuine load observations and reject later cr
       session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
         params: { settings: { arkts: { sdk: { path: recoveredSdk } } } } })
       session.changeDocument({ uri, version: 2, text: source })
-      const recovered = await session.request("textDocument/definition", { textDocument: { uri },
+      const recovered = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(source, source.lastIndexOf("value")) }, { timeoutMs: 10_000 })
       assert.equal(recovered.error, undefined, JSON.stringify(recovered.error))
       assert.deepEqual(recovered.result, [{ uri, range }])

@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -21,7 +22,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`long-path metadata r
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     const prepared = await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 120_000)
     assert.equal(prepared.params.report.sourceNamespace.sources, count + 101)
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }, { timeoutMs: 45_000 })
     const first = await query()

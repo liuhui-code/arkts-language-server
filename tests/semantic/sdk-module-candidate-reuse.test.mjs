@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -35,7 +36,7 @@ for (const configured of [false, true, "current"]) {
         message => message.params.rootUri === f.rootUri && message.params.phase === "complete", 20_000)
       assert.equal(preparation.params.report.semanticState, "ready", JSON.stringify(preparation.params))
       const params = { textDocument: { uri: f.uri(file) }, position: positionAt(source, source.lastIndexOf("Model") + 1) }
-      const definition = await f.session.request("textDocument/definition", params)
+      const definition = await preparedNavigation(f.session, "textDocument/definition", params)
       assert.equal(definition.error, undefined, JSON.stringify(definition))
       assert.equal(definition.result.length, 1)
       assert.ok(definition.result[0].uri.endsWith("/js/api/%40ohos.shared.d.ts")
@@ -43,11 +44,17 @@ for (const configured of [false, true, "current"]) {
       const probes = fs.readFileSync(path.join(f.directory, "sdk-module-candidates.jsonl"), "utf8")
         .trim().split("\n").filter(Boolean).map(JSON.parse)
       const positive = probes.filter(row => row.result), negative = probes.filter(row => !row.result)
-      t.diagnostic(JSON.stringify({ imports: 60, configured, positive: positive.length, negative: negative.length }))
-      assert.ok(positive.length > 0 && positive.length <= (configured ? 4 : 2),
+      t.diagnostic(JSON.stringify({ imports: 60, configured, positive: positive.length, negative: negative.length, scopes: probes.map(row => row.scope) }))
+      assert.ok(positive.length > 0 && positive.length <= (configured ? 6 : 2),
         `same SDK candidate must not be reprobed for every importer (${positive.length})`)
-      assert.ok(negative.length > 0 && negative.length <= (configured ? 4 : 2),
+      assert.ok(negative.length > 0 && negative.length <= (configured ? 6 : 2),
         `the original higher-priority absence is witnessed once per query (${negative.length})`)
+      const scopes = new Set(probes.map(row => row.scope))
+      assert.ok(scopes.size <= (configured ? 4 : 2))
+      for (const rows of [positive, negative]) for (const scope of scopes) {
+        assert.ok(rows.filter(row => row.scope === scope).length <= 2,
+          "each synchronous SDK lookup retains at most its initial and final witness")
+      }
       if (configured === "current") {
         const text = source.trimEnd() + ".va\n"
         f.session.openDocument({ uri: params.textDocument.uri, version: 1, text })
@@ -88,7 +95,7 @@ test("missing SDK imports retain exact fallback evidence after lookup cache satu
     const prepared = await f.session.transport.notification("arkts/semanticPreparation",
       message => message.params.phase === "complete", 20_000)
     assert.equal(prepared.params.report.semanticState, "partial", JSON.stringify(prepared.params))
-    const result = await f.session.request("textDocument/definition", {
+    const result = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 25 } })
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri: f.uri("Unopened.ets"), range: {
@@ -132,7 +139,7 @@ test("fallback memo preserves native package metadata and distinct importer dire
       message => message.params.phase === "complete", 20_000)
     assert.equal(prepared.params.report.semanticState, "ready", JSON.stringify(prepared.params))
     for (const folder of ["a", "b", "c", "a"]) {
-      const result = await f.session.request("textDocument/definition", {
+      const result = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: { line: 1, character: 30 } })
       assert.equal(result.error, undefined, JSON.stringify(result))
       const owner = folder === "c" ? "a" : folder

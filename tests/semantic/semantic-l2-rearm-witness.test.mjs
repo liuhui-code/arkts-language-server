@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
@@ -63,7 +64,7 @@ test("L2 is rearmed only after a compiler query rebuilds a Program", { timeout: 
   await session.transport.notification("textDocument/publishDiagnostics",
     message => message.params.uri === uri && message.params.version === 1, 20_000)
 
-  const initialDefinition = await session.request("textDocument/definition", {
+  const initialDefinition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri }, position: { line: 1, character: 26 },
   }, { timeoutMs: 20_000 })
   assert.equal(initialDefinition.error, undefined, JSON.stringify(initialDefinition.error))
@@ -92,7 +93,7 @@ test("L2 is rearmed only after a compiler query rebuilds a Program", { timeout: 
   assert.equal(trimCount(logDirectory), 1,
     "an invalid rename must not rearm L2 when it did not rebuild a Program")
 
-  const definition = await session.request("textDocument/definition", {
+  const definition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri }, position: { line: 1, character: 26 },
   }, { timeoutMs: 20_000 })
   assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -145,7 +146,7 @@ test("observed compiler rebuild costs stay attached to the leased context withou
     assert.equal(initial.leaseCount, 1)
     assert.equal(initial.reason, "compiler-build")
     const define = async (declarationLine = 0) => {
-      const response = await session.request("textDocument/definition", {
+      const response = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri }, position: { line: declarationLine + 1, character: 26 },
       }, { timeoutMs: 20_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -251,7 +252,7 @@ for (const [name, benchmarkControl, costFlag, rearmFlag] of [
         assert.deepEqual(diagnostic.params.diagnostics, [])
       }
       const define = async root => {
-        const response = await session.request("textDocument/definition", {
+        const response = await preparedNavigation(session, "textDocument/definition", {
           textDocument: { uri: root.uri }, position: { line: 1, character: 26 },
         }, { timeoutMs: 20_000 })
         assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -380,7 +381,7 @@ test(name,
     const expensive = costs[0].rebuildCostMs > costs[1].rebuildCostMs ? 0 : 1
     const cheap = 1 - expensive
     const define = async root => {
-      const response = await session.request("textDocument/definition", {
+      const response = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: root.uri }, position: { line: 1, character: 26 },
       }, { timeoutMs: 20_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))

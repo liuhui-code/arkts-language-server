@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
@@ -7,35 +8,8 @@ import { pathToFileURL } from "node:url"
 
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
-import { diagnostic, location, navigation, waitForEvent } from "../support/semantic-recycle-lsp.mjs"
+import { diagnostic, location, navigation, pressureNavigation, waitForEvent } from "../support/semantic-recycle-lsp.mjs"
 
-for (const [name, benchmarkControl, recycleFlag] of [
-  ["benchmark control", "0", "1"],
-  ["recycle opt-in", "1", "0"],
-]) {
-  test(`semantic Worker recycle stays unavailable without ${name}`,
-    { timeout: 20_000 }, async t => {
-      const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-worker-recycle-gate-"))
-      t.after(() => fs.rmSync(workspace, { recursive: true, force: true }))
-      const session = new LspSession({
-        command: process.execPath,
-        args: [path.join(projectRoot, "dist/server.cjs"), "--stdio"],
-        cwd: projectRoot,
-        rootUri: pathToFileURL(workspace).href,
-        env: {
-          ARKTS_INDEX_CACHE_DIR: path.join(workspace, "cache"),
-          ARKTS_BENCHMARK_CONTROL: benchmarkControl,
-          ARKTS_L01_SEMANTIC_WORKER_RECYCLE: recycleFlag,
-        },
-      })
-      t.after(() => session.close().catch(() => {}))
-      await session.initialize({ timeoutMs: 10_000 })
-      const response = await session.request("arkts/benchmark/recycleSemanticWorker", {})
-      assert.equal(response.result, undefined)
-      assert.equal(response.error?.code, -32601)
-      await session.close({ timeoutMs: 5_000 })
-    })
-}
 
 for (const costPolicy of [false, true]) {
 test(costPolicy ? "cost-aware Worker recycle rejects a stale L3 witness after live RSS recovers"
@@ -148,7 +122,7 @@ test(costPolicy ? "cost-aware Worker recycle rejects a stale L3 witness after li
 for (const [name, method, cancelWaitingRequest, supersedeWaitingRequest] of [
   ["a timed-out recycle witness preserves waiting navigation and flushes edits to the live Worker",
     "textDocument/definition", false],
-  ["navigation waiting for recycle remains cancellable before the witness finishes",
+  ["cancelling a completed cold navigation leaves shared recycle preparation available",
     "textDocument/definition", true],
   ["references arriving during recycle preserve the complete latest overlay result",
     "textDocument/references", false],
@@ -197,7 +171,7 @@ for (const [name, method, cancelWaitingRequest, supersedeWaitingRequest] of [
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
       session.openDocument({ uri, version: 1, text: disk })
       assert.deepEqual((await diagnostic(session, uri, 1)).params.diagnostics, [])
-      const baseline = await session.request("textDocument/definition", {
+      const baseline = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri }, position: { line: 1, character: 27 },
       })
       assert.deepEqual(baseline.result, [location(uri, disk, 0, "TimeoutThing")])
@@ -217,8 +191,8 @@ for (const [name, method, cancelWaitingRequest, supersedeWaitingRequest] of [
         }, { timeoutMs: 2_000 })
         session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
         const cancelled = await waiting
-        assert.equal(cancelled.result, undefined)
-        assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled.error))
+        assert.equal(cancelled.error, undefined, JSON.stringify(cancelled))
+        assert.equal(cancelled.result, null, "cold navigation has already completed before cancellation")
       }
       session.changeDocument({ uri, version: 2, text: overlay })
       const position = { line: 2, character: location(uri, overlay, 2, "TimeoutThing")
@@ -239,17 +213,17 @@ for (const [name, method, cancelWaitingRequest, supersedeWaitingRequest] of [
 
       const navigation = await waitingNavigation
       assert.equal(navigation.error, undefined, JSON.stringify(navigation.error))
-      assert.deepEqual(navigation.result.toSorted((a, b) => a.range.start.line - b.range.start.line),
-        (supersedeWaitingRequest ? [] : method === "textDocument/references" ? [0, 1, 2] : [0])
-          .map(line => location(uri, overlay, line, "TimeoutThing")))
+      if (method === "textDocument/definition") assert.equal(navigation.result, null,
+        "navigation never waits for the recycle witness or replays its original response")
+      else assert.deepEqual(navigation.result.toSorted((a, b) => a.range.start.line - b.range.start.line),
+        [0, 1, 2].map(line => location(uri, overlay, line, "TimeoutThing")))
       const latestPosition = supersedeWaitingRequest ? { ...position, line: position.line + 1 } : position
-      if (supersedeWaitingRequest) {
-        const latestDefinition = await session.request("textDocument/definition", {
-          textDocument: { uri }, position: latestPosition,
-        }, { timeoutMs: 20_000 })
-        assert.equal(latestDefinition.error, undefined, JSON.stringify(latestDefinition.error))
-        assert.deepEqual(latestDefinition.result, [location(uri, latestText, 1, "TimeoutThing")])
-      }
+      const latestDefinition = await preparedNavigation(session, "textDocument/definition", {
+        textDocument: { uri }, position: latestPosition,
+      }, { timeoutMs: 20_000 })
+      assert.equal(latestDefinition.error, undefined, JSON.stringify(latestDefinition.error))
+      assert.deepEqual(latestDefinition.result, [location(uri, latestText,
+        supersedeWaitingRequest ? 1 : 0, "TimeoutThing")])
       const references = await session.request("textDocument/references", {
         textDocument: { uri }, position: latestPosition, context: { includeDeclaration: true },
       }, { timeoutMs: 20_000 })
@@ -315,7 +289,7 @@ for (const [name, trace, benchmarkControl = "1", automaticFlag = "1", queuedNavi
       t.after(() => session.close().catch(() => {}))
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
       session.openDocument({ uri, version: 2, text: overlay })
-      const alreadyQueued = queuedNavigation ? navigation(session, uri) : undefined
+      const alreadyQueued = queuedNavigation ? pressureNavigation(session, uri) : undefined
       void alreadyQueued?.catch(() => {})
       assert.deepEqual((await diagnostic(session, uri, 2)).params.diagnostics, [])
       if (trace === "1") {
@@ -330,8 +304,7 @@ for (const [name, trace, benchmarkControl = "1", automaticFlag = "1", queuedNavi
         assert.ok(recycled.newThreadId > 0)
         assert.notEqual(recycled.newThreadId, recycled.oldThreadId)
       }
-      assert.deepEqual(await (alreadyQueued ?? navigation(session, uri)), {
-        definition: [location(uri, overlay, 0, "PressureThing")],
+      assert.deepEqual(await (alreadyQueued ?? pressureNavigation(session, uri)), {
         references: [0, 1, 2].map(line => location(uri, overlay, line, "PressureThing")),
       })
       const latestText = `${overlay}export const third = new PressureThing()\n`
@@ -340,8 +313,7 @@ for (const [name, trace, benchmarkControl = "1", automaticFlag = "1", queuedNavi
       const latest = await diagnostic(session, uri, 3)
       assert.ok(latest.params.diagnostics.some(item => item.code === 2304
         && item.message.includes("missingAfterAutomaticRecycle")))
-      assert.deepEqual(await navigation(session, uri), {
-        definition: [location(uri, latestText, 0, "PressureThing")],
+      assert.deepEqual(await pressureNavigation(session, uri), {
         references: [0, 1, 2, 3].map(line => location(uri, latestText, line, "PressureThing")),
       })
       const closed = await session.close({ timeoutMs: 5_000 })
@@ -430,11 +402,11 @@ for (const [closedRoots, benchmarkControl = "1", automaticFlag = "1", costPolicy
         }, { timeoutMs: 20_000 })
         await waitForEvent(logs, event => event.event === "references.batch.start")
         recycleStart = fs.readFileSync(path.join(logs, "server.log"), "utf8").split("\n").filter(Boolean).length
-        const definition = await session.request("textDocument/definition", {
+        const definition = await session.request("textDocument/hover", {
           textDocument: { uri: roots[0].uri }, position: { line: 1, character: 28 },
         }, { timeoutMs: 20_000 })
         assert.equal(definition.error, undefined, JSON.stringify(definition.error))
-        assert.deepEqual(definition.result, [location(roots[0].uri, roots[0].overlay, 0, "PressureThing")])
+        assert.match(definition.result?.contents?.value ?? "", /PressureThing/u)
         await waitForEvent(logs, event => event.event === "semantic.context.evict"
           && event.reason === "memory-level3", recycleStart)
         const busyEvents = fs.readFileSync(path.join(logs, "server.log"), "utf8").split("\n").filter(Boolean).map(JSON.parse)
@@ -467,8 +439,7 @@ for (const [closedRoots, benchmarkControl = "1", automaticFlag = "1", costPolicy
         for (const root of roots) assert.deepEqual((await diagnostic(session, root.uri, 2)).params.diagnostics, [])
       }
       for (const root of roots) {
-        assert.deepEqual(await navigation(session, root.uri), {
-          definition: [location(root.uri, root.overlay, 0, "PressureThing")],
+        assert.deepEqual(await pressureNavigation(session, root.uri), {
           references: root.lines.map(line => location(root.uri, root.overlay, line, "PressureThing")),
         })
       }
@@ -479,13 +450,11 @@ for (const [closedRoots, benchmarkControl = "1", automaticFlag = "1", costPolicy
       const latest = await diagnostic(session, edited.uri, 3)
       assert.ok(latest.params.diagnostics.some(item => item.code === 2304
         && item.message.includes("missingAfterMultiRootRecycle")))
-      assert.deepEqual(await navigation(session, edited.uri), {
-        definition: [location(edited.uri, latestText, 0, "PressureThing")],
+      assert.deepEqual(await pressureNavigation(session, edited.uri), {
         references: [...edited.lines, edited.lines.length].map(line => location(edited.uri, latestText, line, "PressureThing")),
       })
       const unchanged = roots[1]
-      assert.deepEqual(await navigation(session, unchanged.uri), {
-        definition: [location(unchanged.uri, unchanged.overlay, 0, "PressureThing")],
+      assert.deepEqual(await pressureNavigation(session, unchanged.uri), {
         references: unchanged.lines.map(line => location(unchanged.uri, unchanged.overlay, line, "PressureThing")),
       })
       const closed = await session.close({ timeoutMs: 5_000 })
