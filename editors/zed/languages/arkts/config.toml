@@ -1,6 +1,6 @@
 name = "ArkTS"
 grammar = "arkts"
-path_suffixes = ["ets"]
+path_suffixes = ["ets", "ts"]
 line_comments = ["// "]
 block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
 documentation_comment = { start = "/**", prefix = "* ", end = "*/", tab_size = 1 }

@@ -4,7 +4,9 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { sdkSession } from "./support/project-sdk-lsp.mjs"
+import { preparedNavigation } from "./support/prepared-navigation-lsp.mjs"
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const extensionRoot = path.join(projectRoot, "editors", "zed")
@@ -49,13 +51,16 @@ function initialize(command, cwd) {
   })
 }
 
-test("the local Zed adapter registers ArkTS and launches the portable server from PATH", () => {
+test("the local Zed adapter registers both ts and ets as ArkTS and launches the portable server from PATH", () => {
   const manifest = fs.readFileSync(path.join(extensionRoot, "extension.toml"), "utf8")
   const language = fs.readFileSync(path.join(extensionRoot, "languages", "arkts", "config.toml"), "utf8")
   const adapter = fs.readFileSync(path.join(extensionRoot, "src", "lib.rs"), "utf8")
 
   assert.match(manifest, /\[language_servers\.arkts-language-server\]/)
-  assert.match(language, /path_suffixes\s*=\s*\["ets"\]/)
+  const suffixes = JSON.parse(/^path_suffixes\s*=\s*(\[[^\n]+\])/m.exec(language)?.[1] ?? "null")
+  assert.deepEqual(suffixes?.slice().sort(), ["ets", "ts"])
+  assert.match(manifest, /^languages\s*=\s*\["ArkTS"\]/m)
+  assert.match(manifest, /^"ArkTS"\s*=\s*"arkts"/m)
   assert.match(adapter, /worktree\.which\("arkts-language-server"\)/)
   assert.match(adapter, /unwrap_or_else\(\|\|\s*vec!\["--stdio"\.to_string\(\)\]\)/)
   assert.match(adapter, /install.+arkts-language-server.+PATH/is)
@@ -123,4 +128,33 @@ test("the repository CLI starts the language server outside the repository cwd",
   )
 
   assert.equal(response.result.serverInfo.name, "arkts-language-server")
+})
+
+test("ArkTS serves AppStorage diagnostics and SDK definitions for both ts and ets documents", { timeout: 30_000 }, async t => {
+  const source = "export function initialize() {\n  AppStorage.setOrCreate('placeholderIndex', -1);\n}\n"
+  const declaration = "declare class AppStorage { static setOrCreate<T>(name: string, value: T): void }\n"
+  const fixture = await sdkSession(t, {
+    source,
+    beforeStart({ sdkA }) { fs.writeFileSync(sdkA.ambient, declaration) },
+  })
+  const { session } = fixture
+  for (const suffix of ["ets", "ts"]) {
+    const file = suffix === "ets" ? fixture.documentPath : fixture.documentPath.replace(/\.ets$/, ".ts")
+    const uri = pathToFileURL(file).href
+    if (suffix === "ts") {
+      fs.writeFileSync(file, source)
+      session.openDocument({ uri, languageId: "arkts", version: 1, text: source })
+    }
+    const definition = await preparedNavigation(session, "textDocument/definition", {
+      textDocument: { uri }, position: { line: 1, character: 5 },
+    }, { timeoutMs: 10_000 })
+    assert.equal(definition.error, undefined, JSON.stringify(definition))
+    assert.deepEqual(definition.result, [{
+      uri: pathToFileURL(fixture.sdkA.ambient).href,
+      range: { start: { line: 0, character: 14 }, end: { line: 0, character: 24 } },
+    }], `${suffix}: SDK declaration must be loaded`)
+    const diagnostics = await session.transport.notification("textDocument/publishDiagnostics",
+      message => message.params.uri === uri && message.params.version === 1, 10_000)
+    assert.deepEqual(diagnostics.params.diagnostics, [], `${suffix}: no false AppStorage error`)
+  }
 })

@@ -1,6 +1,6 @@
 id = "arkts"
 name = "ArkTS"
-description = "Local Beta ArkTS support backed by arkts-language-server"
+description = "Local Beta ArkTS support for .ts and .ets backed by arkts-language-server"
 version = "0.1.0-local-beta.1"
 schema_version = 1
 authors = ["ArkTS Language Server contributors"]
