@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -20,6 +21,7 @@ test('real cancellation during source Program construction permits same-version 
   const uri = f.uri(`${folder}/Main.ets`), params = { textDocument: { uri },
     position: positionAt(main, main.lastIndexOf('local') + 1), context: { includeDeclaration: true } }
   f.session.openDocument({ uri, version: 1, text: main })
+  assert.equal((await f.session.request('textDocument/hover', params)).error, undefined)
   fs.writeFileSync(path.join(f.directory, 'source-cancel-arm'), 'armed')
   const id = f.session.nextRequestId++
   f.session.transport.send({ jsonrpc: '2.0', id, method: 'textDocument/definition', params })
@@ -32,7 +34,7 @@ test('real cancellation during source Program construction permits same-version 
   f.session.transport.send({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id } })
   const cancelled = await f.session.transport.response(id, 5000)
   assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
-  const response = await f.session.request('textDocument/definition', params)
+  const response = await preparedNavigation(f.session, "textDocument/definition", params)
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.deepEqual(response.result, [locations(main, uri, /local/g)[0]])
   assert.ok(fs.existsSync(path.join(f.directory, 'source-cancel-observed')), 'B completes only after A Host cancellation drains')
@@ -61,6 +63,7 @@ test('same-byte target replacement between source observations rejects A and per
     position: positionAt(main, main.lastIndexOf('local') + 1), context: { includeDeclaration: true } }
   f.session.openDocument({ uri, version: 1, text: main })
   const plan = path.join(f.directory, 'source-final-replacement')
+  assert.equal((await f.session.request('textDocument/hover', params)).error, undefined)
   fs.writeFileSync(plan, 'replace before final source capture')
   const response = await f.session.request('textDocument/definition', params)
   const replacement = JSON.parse(fs.readFileSync(plan + '.fired', 'utf8'))
@@ -68,11 +71,11 @@ test('same-byte target replacement between source observations rejects A and per
   assert.equal(replacement.before.size, replacement.after.size)
   assert.equal(replacement.before.mtimeMs, replacement.after.mtimeMs)
   assert.equal(response.error, undefined, JSON.stringify(response))
-  assert.deepEqual(response.result, [], "navigation's existing stale terminal publishes no old target")
+  assert.deepEqual(response.result, null, "navigation's stale terminal publishes no old target")
   assert.equal(f.events().filter(e => e.event === 'request.completed'
     && e.method === 'textDocument/definition' && e.outcome === 'stale').length, 1,
     "an invalidated result must be classified stale, never a successful empty lookup")
-  const recovered = await f.session.request('textDocument/definition', params)
+  const recovered = await preparedNavigation(f.session, "textDocument/definition", params)
   assert.equal(recovered.error, undefined, JSON.stringify(recovered))
   assert.deepEqual(recovered.result, [locations(main, uri, /local/g)[0]])
   assert.equal(f.events().filter(e => e.event === 'semantic.worker.started').length, 1)
@@ -89,7 +92,7 @@ test("local navigation respects unsaved overlays, silent disk edits, close and r
   fs.writeFileSync(file, original)
   await initializeReadinessFixture(f, 100)
   const query = async text => {
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(text, text.lastIndexOf("local") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [locations(text, uri, /local/g)[0]])
@@ -120,7 +123,7 @@ test("an unavailable source navigation snapshot allows a same-version source ret
   const uri = f.uri(`${folder}/Main.ets`)
   f.session.openDocument({ uri, version: 1, text })
   for (let i = 0; i < 2; i++) {
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(text, text.lastIndexOf("local") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [locations(text, uri, /local/g)[0]])
@@ -147,7 +150,8 @@ for (const method of ["definition", "references"]) test(`physical overlay retarg
   const params = { textDocument: { uri }, position: positionAt(text,
     (method === "references" ? text.indexOf("local") : text.lastIndexOf("local")) + 1),
     ...(method === "references" ? { context: { includeDeclaration: true } } : {}) }
-  const warm = await f.session.request(`textDocument/${method}`, params)
+  const warm = await (method === "definition" ? preparedNavigation(f.session, "textDocument/definition", params)
+    : f.session.request(`textDocument/${method}`, params))
   assert.equal(warm.error, undefined, JSON.stringify(warm))
   assert.deepEqual(warm.result, method === "references" ? locations(text, uri, /local/g) : [locations(text, uri, /local/g)[0]])
   const plan = path.join(f.directory, "source-authority-retarget")
@@ -156,10 +160,11 @@ for (const method of ["definition", "references"]) test(`physical overlay retarg
   const fired = JSON.parse(fs.readFileSync(plan + ".fired", "utf8"))
   assert.notEqual(fired.before, fired.after)
   assert.equal(fired.threadId > 0, method === "definition", "exercise Worker navigation and parent reference admission separately")
-  if (method === "definition") { assert.equal(stale.error, undefined, JSON.stringify(stale)); assert.deepEqual(stale.result, []) }
+  if (method === "definition") { assert.equal(stale.error, undefined, JSON.stringify(stale)); assert.deepEqual(stale.result, null) }
   else assert.equal(stale.error?.code, -32801, JSON.stringify(stale))
   assert.equal(f.events().filter(e => e.event === "request.completed" && e.method === `textDocument/${method}` && e.outcome === "stale").length, 1)
-  const current = await f.session.request(`textDocument/${method}`, params)
+  const current = await (method === "definition" ? preparedNavigation(f.session, "textDocument/definition", params)
+    : f.session.request(`textDocument/${method}`, params))
   assert.equal(current.error, undefined, JSON.stringify(current)); assert.deepEqual(current.result, warm.result)
   assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
   assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
@@ -176,7 +181,7 @@ for (const [name, text, symbol] of [
     fs.writeFileSync(file, text)
     await initializeReadinessFixture(f, 100)
     const query = async current => {
-      const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(current, current.lastIndexOf(symbol) + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri, range: { start: positionAt(current, current.indexOf(symbol)),
@@ -211,6 +216,7 @@ for (const [name, text, symbol] of [
     f.session.openDocument({ uri, version: 1, text })
     const params = { textDocument: { uri }, position: positionAt(text, text.lastIndexOf(symbol) + 1) }
     const plan = path.join(f.directory, "source-final-replacement")
+    assert.equal((await f.session.request("textDocument/hover", params)).error, undefined)
     fs.writeFileSync(plan, "replace at original final input fence")
     const stale = await f.session.request("textDocument/definition", params)
     const fired = JSON.parse(fs.readFileSync(plan + ".fired", "utf8"))
@@ -218,10 +224,10 @@ for (const [name, text, symbol] of [
     assert.equal(fired.before.size, fired.after.size)
     assert.equal(fired.before.mtimeMs, fired.after.mtimeMs)
     assert.equal(stale.error, undefined, JSON.stringify(stale))
-    assert.deepEqual(stale.result, [])
+    assert.deepEqual(stale.result, null)
     assert.equal(f.events().filter(event => event.event === "request.completed"
       && event.method === "textDocument/definition" && event.outcome === "stale").length, 1)
-    const current = await f.session.request("textDocument/definition", params)
+    const current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual(current.result, [{ uri, range: { start: positionAt(text, text.indexOf(symbol)),
       end: positionAt(text, text.indexOf(symbol) + symbol.length) } }])

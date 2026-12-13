@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -9,6 +10,7 @@ import { positionAt } from "../support/resident-interactive-lsp.mjs"
 for (const mode of ["overlay-only", "disk-only", "overlay-and-disk"]) test(
   "source fact updates stay local for " + mode, { timeout: 40_000 }, async t => {
   const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, {
+    ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "5000",
     NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/graph-node-retention.cjs"))}` })
   const count = 400
   for (let i = 0; i < count; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`),
@@ -17,7 +19,7 @@ for (const mode of ["overlay-only", "disk-only", "overlay-and-disk"]) test(
   await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
   const uri = f.uri(`${folder}/Main.ets`)
   const exact = async () => {
-    const r = await f.session.request("textDocument/typeDefinition", { textDocument: { uri },
+    const r = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(r.error, undefined, JSON.stringify(r))
     assert.deepEqual(r.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -71,7 +73,7 @@ for (const notifyDisk of [true, false]) test(notifyDisk
     NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/graph-node-retention.cjs"))}` })
   const uri = f.uri(`${folder}/Main.ets`), file = path.join(sourceRoot, "Unused35.ts")
   const old = fs.readFileSync(file, "utf8"), current = main + "\nexport const mixed = new CrossFact()\n"
-  const query = (text, name) => f.session.request("textDocument/typeDefinition", {
+  const query = (text, name) => preparedNavigation(f.session, "textDocument/typeDefinition", {
     textDocument: { uri }, position: positionAt(text, text.lastIndexOf(name) + 1) })
   await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
   await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
@@ -126,7 +128,7 @@ test("a completed physical refresh before watch delivery preserves the complete 
     await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === uri && m.params.version === 1, 10_000)
     const params = { textDocument: { uri }, position: positionAt(text, text.indexOf(name) + 1) }
-    const warm = await f.session.request("textDocument/typeDefinition", params)
+    const warm = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(warm.error, undefined); assert.deepEqual(warm.result, [])
     const signals = path.join(f.directory, "logs"), file = path.join(sourceRoot, "Unused35.ts")
     fs.writeFileSync(path.join(signals, "arm-node-catalog.json"), JSON.stringify({
@@ -154,7 +156,7 @@ test("a completed physical refresh before watch delivery preserves the complete 
       const offset = rows().length
       f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
         changes: [{ uri: f.uri(`${folder}/Unused35.ts`), type: 2 }] } })
-      const fresh = await f.session.request("textDocument/typeDefinition", params)
+      const fresh = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(fresh.error, undefined, JSON.stringify(fresh))
       assert.deepEqual(fresh.result, [{ uri: f.uri(`${folder}/Unused35.ts`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 6 + name.length } } }])

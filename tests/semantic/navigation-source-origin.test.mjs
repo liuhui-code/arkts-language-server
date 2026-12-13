@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -14,11 +15,11 @@ for (const consistency of [undefined, "strict-disk"]) test(`unchanged dependency
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/typeDefinition", params)
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.deepEqual(first.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
-    const hot = await f.session.request("textDocument/typeDefinition", params)
+    const hot = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.deepEqual(hot.result, first.result)
     assert.equal(hot.error, undefined, JSON.stringify(hot))
     const rows = fs.readFileSync(path.join(f.directory, "scope-validator-factories.ndjson"), "utf8")
@@ -40,7 +41,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`unchanged dependency
     if (consistency === "strict-disk") {
       assert.equal(restored.error?.code, -32803, JSON.stringify(restored))
       assert.equal(restored.result, undefined, "the second silent replacement also ends its original request")
-      const retry = await f.session.request("textDocument/typeDefinition", params)
+      const retry = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(retry.error, undefined, JSON.stringify(retry))
       assert.deepEqual(retry.result, first.result)
     } else {
@@ -64,7 +65,7 @@ test("an unstable descriptor mode cannot certify a source origin, and the same s
     assert.match(drift.caller, /readDiskSource/)
     assert.notEqual(drift.returnedMode, drift.actualMode)
     assert.equal(terminal.params.phase, "failed", "a read with inconsistent descriptor provenance cannot finish preparation")
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -84,7 +85,7 @@ test("dependency boundaries derive from the actual admitted source origin withou
     const observation = path.join(f.directory, "scope-boundaries.jsonl")
     const calls = fs.existsSync(observation) ? fs.readFileSync(observation, "utf8").trim().split("\n").map(JSON.parse) : []
     assert.equal(calls.length, 0, "pure boundary derivation must consume the original guarded read, not a new realpath")
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -105,7 +106,7 @@ test("cold binding metadata uses the original containing-source read instead of 
     }
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -129,7 +130,7 @@ test("shared resolution owners compose their registered query inputs once while 
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     for (let i = 0; i < 2; i++) {
-      const response = await f.session.request("textDocument/typeDefinition", {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -160,7 +161,7 @@ test("initial interleaved module discovery does not recompose an unchanged share
     }
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -187,7 +188,7 @@ test("a shared final binding walk rejects lookup authority replaced during its f
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
     const expected = [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }]
-    const warm = await f.session.request("textDocument/typeDefinition", params)
+    const warm = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(warm.error, undefined, JSON.stringify(warm)); assert.deepEqual(warm.result, expected)
     fs.writeFileSync(path.join(f.directory, "arm-binding-authority-drift"), "replace actual authority after first shared binding")
     const rejected = await f.session.request("textDocument/typeDefinition", params)
@@ -195,7 +196,7 @@ test("a shared final binding walk rejects lookup authority replaced during its f
     assert.equal(rejected.result, undefined)
     const rows = fs.readFileSync(path.join(f.directory, "binding-authority-drift.ndjson"), "utf8").trim().split("\n").map(JSON.parse)
     assert.equal(rows.length, 1); assert.equal(rows[0].after, rows[0].before + 1)
-    const recovered = await f.session.request("textDocument/typeDefinition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered)); assert.deepEqual(recovered.result, expected)
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
@@ -211,7 +212,7 @@ for (const legacy of [false, true]) test(`SDK baseline observations share prepar
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
     for (let i = 0; i < 2; i++) {
-      const response = await f.session.request("textDocument/typeDefinition", params)
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])

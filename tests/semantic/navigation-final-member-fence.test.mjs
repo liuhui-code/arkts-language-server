@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -22,7 +23,7 @@ for (const completeSdk of [false, true]) test(`navigation retains an actual SDK 
     }
     await f.session.initialize({ initializationOptions: { sdk: { path: sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
-    const response = await f.session.request("textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("SdkGlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.equal(response.result.length, 1)
@@ -32,7 +33,8 @@ for (const completeSdk of [false, true]) test(`navigation retains an actual SDK 
 
 for (const completeSdk of [false, true]) test(`a live result overlay remains authoritative without a disk leaf (${completeSdk})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t)
+    const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t, undefined,
+      { ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "5000" })
     if (completeSdk) {
       const file = path.join(f.workspace, "build-profile.json5"), profile = JSON.parse(fs.readFileSync(file, "utf8"))
       profile.app.products[0].compileSdkVersion = 24
@@ -44,14 +46,17 @@ for (const completeSdk of [false, true]) test(`a live result overlay remains aut
     fs.unlinkSync(path.join(sourceRoot, "Global.ets"))
     f.session.openDocument({ uri, version: 1, text: global })
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const answer = await f.session.request("textDocument/typeDefinition", params)
+    const answer = await preparedNavigation(f.session, "textDocument/typeDefinition", params).catch(error => {
+      t.diagnostic(JSON.stringify(f.events().filter(e => /navigation|semantic\.(group|scope)\.preparation/.test(e.event)).slice(-30)))
+      throw error
+    })
     assert.equal(answer.error, undefined, JSON.stringify(answer))
     assert.deepEqual(answer.result, [{ uri, range: { start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
     f.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: { textDocument: { uri } } })
-    const closed = await f.session.request("textDocument/typeDefinition", params)
+    const closed = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     if (closed.error) assert.equal(closed.error.code, -32803, JSON.stringify(closed))
     else assert.deepEqual(closed.result, [])
-    assert.deepEqual((await f.session.request("textDocument/typeDefinition", params)).result, [])
+    assert.deepEqual((await preparedNavigation(f.session, "textDocument/typeDefinition", params)).result, [])
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
   })
 
@@ -72,7 +77,7 @@ for (const completeSdk of [false, true]) test(`result namespace retains its inde
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    assert.equal((await f.session.request("textDocument/typeDefinition", params)).result.length, 1)
+    assert.equal((await preparedNavigation(f.session, "textDocument/typeDefinition", params)).result.length, 1)
     fs.writeFileSync(arm, JSON.stringify({ target: path.join(sourceRoot, "Global.ets"),
       outside: path.join(f.directory, "moved-global.ets"), observed }))
     const response = await f.session.request("textDocument/typeDefinition", params)
@@ -103,7 +108,7 @@ for (const completeSdk of [false, true]) for (const mutation of ["delete", "outs
         position: positionAt(main, main.indexOf("GlobalThing") + 1) }
       const expected = [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }]
-      assert.deepEqual((await f.session.request("textDocument/typeDefinition", params)).result, expected)
+      assert.deepEqual((await preparedNavigation(f.session, "textDocument/typeDefinition", params)).result, expected)
       const target = path.join(sourceRoot, "Global.ets")
       fs.unlinkSync(target)
       if (mutation === "outside-link") {
@@ -118,7 +123,7 @@ for (const completeSdk of [false, true]) for (const mutation of ["delete", "outs
       fs.writeFileSync(target, global)
       f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 1 }] } })
-      assert.deepEqual((await f.session.request("textDocument/typeDefinition", params)).result, expected)
+      assert.deepEqual((await preparedNavigation(f.session, "textDocument/typeDefinition", params)).result, expected)
       assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)
       t.diagnostic(JSON.stringify({ completeSdk, mutation, refused }))
     })
@@ -135,7 +140,7 @@ for (const kind of ["source", "directory-cycle", "created", "sdk"]) {
       await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
       const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
         position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-      const warm = await f.session.request("textDocument/typeDefinition", params)
+      const warm = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(warm.error, undefined, JSON.stringify(warm))
       const file = kind === "sdk" ? path.join(f.sdk, "ets/oh-uni-package.json")
         : path.join(sourceRoot, kind === "source" ? "Unused350.ts" : kind === "directory-cycle" ? "transient-empty" : "CreatedLate.ts")
@@ -168,14 +173,14 @@ for (const kind of ["source", "directory-cycle", "created", "sdk"]) {
           params: { settings: { arkts: { sdk: { path: f.sdk } } } } })
       } else if (kind !== "directory-cycle") f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: f.uri(`${folder}/${path.basename(file)}`), type: kind === "source" ? 2 : 1 }] } })
-      const fresh = await f.session.request("textDocument/typeDefinition", params)
+      const fresh = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(fresh.error, undefined, JSON.stringify(fresh))
       assert.deepEqual(fresh.result, warm.result)
       if (kind === "source" || kind === "created") {
         const symbol = kind === "source" ? "LateFinalGlobal" : "LateCreatedGlobal"
         const text = main + `\nexport const discovered = new ${symbol}()\n`
         f.session.openDocument({ uri: params.textDocument.uri, version: 1, text })
-        const found = await f.session.request("textDocument/typeDefinition", {
+        const found = await preparedNavigation(f.session, "textDocument/typeDefinition", {
           textDocument: params.textDocument, position: positionAt(text, text.indexOf(symbol) + 1) })
         assert.equal(found.error, undefined, JSON.stringify(found))
         assert.deepEqual(found.result, [{ uri: f.uri(`${folder}/${path.basename(file)}`), range: {
@@ -204,7 +209,8 @@ for (const kind of ["source", "created"]) {
       assert.equal(terminal.params.report.semanticState, "ready")
       const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
         position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-      const warm = await f.session.request(method, params)
+      const warm = await (method === "textDocument/typeDefinition"
+        ? preparedNavigation(f.session, method, params) : f.session.request(method, params))
       assert.equal(warm.error, undefined, JSON.stringify(warm))
       const file = path.join(sourceRoot, kind === "source" ? "Unused80.ts" : "CreatedLate.ts")
       fs.writeFileSync(path.join(f.directory, "arm-final-member.json"), JSON.stringify({ kind, stage: "entry", file }))
@@ -213,13 +219,14 @@ for (const kind of ["source", "created"]) {
       assert.equal(events.filter(event => event.event === "mutated").length, 1, JSON.stringify(events))
       assert.equal(stale.error?.code, -32803, JSON.stringify(stale))
       assert.equal(stale.result, undefined, "a final-fence change cannot publish the computed answer")
-      const fresh = await f.session.request(method, params)
+      const fresh = await (method === "textDocument/typeDefinition"
+        ? preparedNavigation(f.session, method, params) : f.session.request(method, params))
       assert.equal(fresh.error, undefined, JSON.stringify(fresh))
       assert.deepEqual(fresh.result, warm.result)
       const symbol = kind === "source" ? "LateFinalGlobal" : "LateCreatedGlobal"
       const text = main + `\nexport const discovered = new ${symbol}()\n`
       f.session.openDocument({ uri: params.textDocument.uri, version: 1, text })
-      const found = await f.session.request("textDocument/typeDefinition", { textDocument: params.textDocument,
+      const found = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: params.textDocument,
         position: positionAt(text, text.indexOf(symbol) + 1) })
       assert.equal(found.error, undefined, JSON.stringify(found))
       assert.deepEqual(found.result, [{ uri: f.uri(`${folder}/${path.basename(file)}`), range: {
@@ -250,7 +257,7 @@ test("complete SDK groups preserve their final member fence after public multi-r
     assert.equal(terminal.params.report.semanticState, "ready")
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const warm = await f.session.request("textDocument/typeDefinition", params)
+    const warm = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(warm.error, undefined, JSON.stringify(warm))
     // The actual Store cache holds four roots. Public preparations displace the
     // primary catalog while its semantic group and Program remain alive.
@@ -266,7 +273,7 @@ test("complete SDK groups preserve their final member fence after public multi-r
     assert.equal(events.filter(event => event.event === "mutated").length, 1, JSON.stringify(events))
     t.diagnostic(JSON.stringify({ stale, events }))
     assert.equal(stale.error?.code, -32803, "recreated catalog must contribute its original final proof")
-    const fresh = await f.session.request("textDocument/typeDefinition", params)
+    const fresh = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(fresh.error, undefined, JSON.stringify(fresh))
     assert.deepEqual(fresh.result, warm.result)
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)

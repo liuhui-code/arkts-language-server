@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -118,7 +119,7 @@ async function runSingleReferenceRequest(t, {
   const diagnosticEvents = diagnostics ? fs.readFileSync(path.join(logDirectory, "server.log"), "utf8")
     .split("\n").filter(Boolean).map(JSON.parse).filter(entry => entry.event === "diagnostics.program.complete") : []
   const definitionResponse = captureInteractiveQueries
-    ? await session.request("textDocument/definition", {
+    ? await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: queryUri }, position,
       }, { timeoutMs: 30_000 })
     : undefined

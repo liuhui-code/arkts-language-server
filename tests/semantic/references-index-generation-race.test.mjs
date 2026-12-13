@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -106,7 +107,7 @@ test("a newer watched edit cannot recover references from an older committed cat
     && event.phase === "activating" && event.buildingGeneration === 2
     && event.committedGeneration === 1), 20_000)
   change(`// second edit\n// first edit\n${target}`)
-  const definition = await session.request("textDocument/definition", {
+  const definition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri: queryUri }, position,
   }, { timeoutMs: 20_000 })
   assert.equal(definition.error, undefined, JSON.stringify(definition.error))

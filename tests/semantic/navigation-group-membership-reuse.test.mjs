@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -27,7 +28,7 @@ test("initialization and first navigation normalize each catalog member once acr
     fs.writeFileSync(profilePath, JSON.stringify(profile))
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -56,9 +57,9 @@ test("unchanged public navigation retains its semantic-role catalog and independ
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/typeDefinition", params)
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
-    const hot = await f.session.request("textDocument/typeDefinition", params)
+    const hot = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(hot.error, undefined, JSON.stringify(hot))
     assert.deepEqual(hot.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
@@ -91,7 +92,7 @@ test("cancelling after a changed role fact cannot leave the next query on an obs
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
-    const first = await f.session.request("textDocument/typeDefinition", { textDocument: { uri },
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(first.error, undefined, JSON.stringify(first))
     const file = path.join(sourceRoot, "Unused350.ts"), declaration = "class RestoredRoleGlobal {}\n"
@@ -118,7 +119,7 @@ test("cancelling after a changed role fact cannot leave the next query on an obs
     } finally { fs.writeFileSync(path.join(f.directory, "resume-role-catalog"), "resume") }
     const cancelled = await f.session.transport.response(50, 10_000)
     assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
-    const recovered = await f.session.request("textDocument/typeDefinition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: f.uri(`${folder}/Unused350.ts`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 24 } } }])
@@ -139,7 +140,7 @@ test("initial preparation shares pure role summaries for identical admitted sour
     const observed = rows.at(-1)
     t.diagnostic(JSON.stringify(observed))
     assert.equal(observed.roleParses, 1, "identical bytes in one parser/configuration domain need one role parse")
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -165,7 +166,7 @@ test("shared role syntax retains containing-file bindings through dependency edi
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const check = async (symbol, target, name) => {
-      const response = await f.session.request("textDocument/typeDefinition", {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) },
         position: positionAt(text, text.lastIndexOf(symbol) + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
@@ -195,7 +196,7 @@ test("partial initialization hands its pure group catalog to the first navigatio
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     const terminal = await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     assert.equal(terminal.params.report.semanticState, "partial")
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -223,8 +224,8 @@ test("configuration preparation borrows completed typed membership observations 
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    await f.session.request("textDocument/typeDefinition", params)
-    const response = await f.session.request("textDocument/typeDefinition", params)
+    await preparedNavigation(f.session, "textDocument/typeDefinition", params)
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
@@ -254,7 +255,7 @@ for (const owned of [true, false]) test(`unchanged admitted inputs reuse complet
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
     for (let round = 0; round < 3; round++) {
-      const response = await f.session.request("textDocument/typeDefinition", params)
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
@@ -289,7 +290,7 @@ test("completed role facts cannot hide an unnotified same-size same-mtime new gl
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf(name) + 1) }
-    const before = await f.session.request("textDocument/typeDefinition", params)
+    const before = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(before.error, undefined, JSON.stringify(before)); assert.deepEqual(before.result, [])
     const stat = fs.statSync(file), declaration = `class ${name} {}\n`
     fs.writeFileSync(file, declaration.padEnd(Buffer.byteLength(original), " "))
@@ -299,7 +300,7 @@ test("completed role facts cannot hide an unnotified same-size same-mtime new gl
     const stale = await f.session.request("textDocument/typeDefinition", params)
     t.diagnostic(JSON.stringify({ stale }))
     assert.equal(stale.error?.code, -32803, "the prior source namespace must be rejected before new facts are admitted")
-    const fresh = await f.session.request("textDocument/typeDefinition", params)
+    const fresh = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(fresh.error, undefined, JSON.stringify(fresh))
     assert.deepEqual(fresh.result, [{ uri: f.uri(`${folder}/Unused350.ts`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 6 + name.length } } }])
@@ -315,7 +316,7 @@ test("saved disk delta updates only changed role facts while preserving public i
       `export const value${i} = ${i}\n`)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     const exact = async () => {
@@ -368,7 +369,7 @@ test("saved disk delta updates only changed role facts while preserving public i
 
 for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen update only their own role facts (owned=${owned})`,
   { timeout: 30_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk",
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk", ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "5000",
       NODE_OPTIONS: `--require=${JSON.stringify(path.resolve("tests/fixtures/scope-directory-resolution-count.cjs"))}`,
       ARKTS_TEST_UNOWNED_OVERLAY_STATE: owned ? "0" : "1",
       ARKTS_TEST_DELAY_SCOPE_OBSERVATION: owned ? "0" : "1" })
@@ -378,7 +379,7 @@ for (const owned of [true, false]) test(`unsaved overlay edits and close-reopen 
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     let offset = observationRows(f, "directory-resolution-count.jsonl").length
     const query = async () => {
-      const response = await f.session.request("textDocument/typeDefinition", {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -447,7 +448,7 @@ for (const sourceKind of ["disk", "open"]) test(`complete SDK groups observe a s
     assert.equal(terminal.params.report.semanticState, "ready", "exercise complete SDK whole-group path")
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf(name) + 1) }
     if (sourceKind === "open") f.session.openDocument({ uri: params.textDocument.uri, version: 1, text })
-    const before = await f.session.request("textDocument/typeDefinition", params)
+    const before = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(before.error, undefined, JSON.stringify(before)); assert.deepEqual(before.result, [])
     const stat = fs.statSync(source)
     fs.writeFileSync(source, `class ${name} {}\n`.padEnd(Buffer.byteLength(original), " "))
@@ -455,9 +456,9 @@ for (const sourceKind of ["disk", "open"]) test(`complete SDK groups observe a s
     assert.equal(fs.statSync(source).size, stat.size); assert.equal(fs.statSync(source).mtimeMs, stat.mtimeMs)
     if (consistency === undefined) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: f.uri(`${folder}/Unused350.ts`), type: 2 }] } })
-    const current = await f.session.request("textDocument/typeDefinition", params)
+    const current = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     t.diagnostic(JSON.stringify({ current }))
-    const fresh = current.error?.code === -32803 ? await f.session.request("textDocument/typeDefinition", params) : current
+    const fresh = current.error?.code === -32803 ? await preparedNavigation(f.session, "textDocument/typeDefinition", params) : current
     assert.equal(fresh.error, undefined, JSON.stringify(fresh))
     assert.deepEqual(fresh.result, [{ uri: f.uri(`${folder}/Unused350.ts`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 6 + name.length } } }])
@@ -474,7 +475,7 @@ test("hot navigation reuses immutable group path metadata without renormalizing 
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     for (let i = 0; i < 2; i++) {
-      const response = await f.session.request("textDocument/typeDefinition", {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) },
         position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))

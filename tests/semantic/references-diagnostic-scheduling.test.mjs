@@ -450,7 +450,7 @@ test("an edit invalidates a definition queued behind diagnostics", async (t) => 
   if (old.error) {
     assert.equal(old.error.code, -32801, JSON.stringify(old.error))
   } else {
-    assert.deepEqual(old.result, [], "the old definition must not publish a stale location")
+    assert.deepEqual(old.result, null, "the old definition must not publish a stale location")
   }
   const latest = await changedDiagnostics
   assert.equal(latest.params.version, 2)

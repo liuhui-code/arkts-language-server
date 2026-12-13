@@ -39,6 +39,10 @@ async function fixture(t, disk = false) {
     c.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri, type: 2 }] } })
   }
+  // This matrix protects independent hot consumers; cold handoffs have separate transcripts.
+  const warmed = await c.request("textDocument/hover", { textDocument: { uri }, position: position("Alpha(") })
+  assert.equal(warmed.error, undefined, JSON.stringify(warmed))
+  assert.ok(warmed.result, JSON.stringify(warmed))
   return { ...c, uri, params: p => ({ textDocument: { uri }, position: p }) }
 }
 
@@ -171,11 +175,11 @@ test("document edits still revoke every old independent navigation result",
     c.session.changeDocument({ uri: c.uri, version: 2, text: updated })
     for (const response of await Promise.all(pending)) {
       assert.equal(response.error, undefined, JSON.stringify(response))
-      assert.deepEqual(response.result, [])
+      assert.deepEqual(response.result, null)
     }
-    locations(await c.request("textDocument/definition", c.params(position("Gamma(", 1, updated))), c.uri, 0)
     const current = await c.request("textDocument/hover", c.params(position("first.value", 1, updated)))
     assert.match(current.result?.contents?.value ?? "", /Gamma/u)
+    locations(await c.request("textDocument/definition", c.params(position("Gamma(", 1, updated))), c.uri, 0)
   })
 
 test("identical navigation requests remain separate valid consumers",
@@ -218,7 +222,7 @@ test("close and reopen cannot revive an independent request from an old document
     c.session.openDocument({ uri: c.uri, version: 1, text: reopened })
     for (const response of await Promise.all(pending)) {
       assert.equal(response.error, undefined, JSON.stringify(response))
-      assert.deepEqual(response.result, [])
+      assert.deepEqual(response.result, null)
     }
     const current = await c.request("textDocument/hover", c.params(position("first.value", 1, reopened)))
     assert.match(current.result?.contents?.value ?? "", /Gamma/u)

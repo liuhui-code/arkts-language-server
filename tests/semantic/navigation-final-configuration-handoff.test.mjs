@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -16,7 +17,7 @@ for (const owned of [false, true]) test(`final configuration ${owned ? "owned sc
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     for (let i = 0; i < 2; i++) {
-      const result = await f.session.request("textDocument/typeDefinition", {
+      const result = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {

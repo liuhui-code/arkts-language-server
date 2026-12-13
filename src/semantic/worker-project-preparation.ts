@@ -190,7 +190,7 @@ export class WorkerProjectPreparation {
           await waitForTask(this.port.admitRecovery?.(true), this.lifetime.signal)
           await this.wait(rootUri, true, this.lifetime.signal)
           if (document && this.port.group?.(document)) {
-            await this.groups.join(uri, expectedDocumentVersion, true, this.lifetime.signal, undefined, diskDocument)
+            await this.groups.joinNavigation(uri, expectedDocumentVersion, this.lifetime.signal, diskDocument)
           }
         })()
         this.port.logger?.info("navigation.preparation.pending", { rootUri, uri, method, version: expectedDocumentVersion })

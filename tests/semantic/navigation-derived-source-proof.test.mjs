@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -23,7 +24,7 @@ test("method navigation derives query syntax facts from original membership whil
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
     for (let i = 0; i < 2; i++) {
-      const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(main, main.lastIndexOf("parse") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri, range: {
@@ -59,7 +60,7 @@ test("refreshing identical lookup authority does not change ownership of a close
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
     for (let i = 0; i < 3; i++) {
-      const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(main, main.lastIndexOf("parse") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri, range: {
@@ -92,12 +93,12 @@ test("a real module augmentation after the native final pass is rejected by the 
     const uri = f.uri(`${folder}/Main.ets`), params = { textDocument: { uri },
       position: positionAt(main, main.lastIndexOf("parse") + 1) }
     f.session.openDocument({ uri, version: 1, text: main })
-    for (let i = 0; i < 2; i++) assert.equal((await f.session.request("textDocument/definition", params)).result.length, 1)
+    for (let i = 0; i < 2; i++) assert.equal((await preparedNavigation(f.session, "textDocument/definition", params)).result.length, 1)
     const changed = path.join(sourceRoot, "Unused0.ts")
     fs.writeFileSync(path.join(f.directory, "scope-source-late-write.json"), JSON.stringify({ file: changed,
       text: fs.readFileSync(changed, "utf8")
         + 'import {C} from "./Main"; declare module "./Main" { interface C { parse(x:string):string } }\n' }))
-    const stale = await f.session.request("textDocument/definition", params)
+    const stale = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(stale.error?.code, -32803, JSON.stringify(stale))
     assert.equal(stale.result, undefined)
     const receipt = JSON.parse(fs.readFileSync(path.join(f.directory, "scope-source-late-write-done.json"), "utf8"))
@@ -108,7 +109,7 @@ test("a real module augmentation after the native final pass is rejected by the 
     // Public LSP and private Worker IDs have independent namespaces.
     assert.equal(receipt.id, observed()[2].id, "the write is inside this third definition's native final pass")
     await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
-    const current = await f.session.request("textDocument/definition", params)
+    const current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual([...current.result].sort((a, b) => a.uri.localeCompare(b.uri)), [
       { uri, range: { start: positionAt(main, main.indexOf("parse")), end: positionAt(main, main.indexOf("parse") + 5) } },
@@ -135,7 +136,7 @@ test("a legacy member producer keeps the original scope source guards and exact 
     await initializeReadinessFixture(f, 100)
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(main, main.lastIndexOf("parse") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri, range: {
@@ -165,7 +166,7 @@ test("the original complete operation scope owns its closed metadata final valid
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
     for (let i = 0; i < 3; i++) {
-      const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+      const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
         position: positionAt(main, main.lastIndexOf("parse") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri, range: {
@@ -203,13 +204,13 @@ test("a silent unrelated source becoming a module augmentation rejects old metho
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
     const params = { textDocument: { uri }, position: positionAt(main, main.lastIndexOf("parse") + 1) }
-    const first = await f.session.request("textDocument/definition", params)
+    const first = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.equal(first.result.length, 1)
     fs.writeFileSync(path.join(sourceRoot, "Unused0.ts"), augmentation)
     assert.equal((await f.session.request("textDocument/definition", params)).error?.code, -32803)
     assert.equal((await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })).error, undefined)
-    const current = await f.session.request("textDocument/definition", params)
+    const current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual([...current.result].sort((a, b) => a.uri.localeCompare(b.uri)), [
       { uri, range: { start: positionAt(main, main.indexOf("parse")), end: positionAt(main, main.indexOf("parse") + 5) } },

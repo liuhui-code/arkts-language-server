@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -69,10 +70,11 @@ test(selectedPolicy ? "L04 selected policy preserves interactive lanes and rejec
   )
   await waitForEvent(logDirectory, "references.batch.start")
 
-  const definition = await session.request("textDocument/definition", {
+  const definition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri: queryUri }, position,
   }, { timeoutMs: 10_000 })
   assert.equal(definition.error, undefined, JSON.stringify(definition.error))
+  assert.equal(definition.result?.length, 1, JSON.stringify(definition))
   assert.equal(referencesSettled, false, "definition waited for the global references request")
   const hover = await session.request("textDocument/hover", {
     textDocument: { uri: queryUri }, position,
@@ -93,7 +95,7 @@ test(selectedPolicy ? "L04 selected policy preserves interactive lanes and rejec
     code: -32801,
     message: "References request is stale",
   })
-  const currentDefinition = await session.request("textDocument/definition", {
+  const currentDefinition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri: queryUri }, position,
   }, { timeoutMs: 10_000 })
   assert.equal(currentDefinition.error, undefined, JSON.stringify(currentDefinition.error))
@@ -102,7 +104,9 @@ test(selectedPolicy ? "L04 selected policy preserves interactive lanes and rejec
 
   const completed = readEvents(logDirectory).filter(({ event, method }) =>
     event === "request.completed" && ["textDocument/definition", "textDocument/hover"].includes(method))
-  assert.deepEqual(completed.map(({ method, outcome }) => ({ method, outcome })), [
+  assert.ok(completed.some(({ outcome }) => outcome === "preparing"), "the original cold request ends before its fresh follow-up")
+  assert.ok(completed.every(({ outcome }) => outcome === "ok" || outcome === "preparing"))
+  assert.deepEqual(completed.filter(({ outcome }) => outcome !== "preparing").map(({ method, outcome }) => ({ method, outcome })), [
     { method: "textDocument/definition", outcome: "ok" },
     { method: "textDocument/hover", outcome: "ok" },
     { method: "textDocument/definition", outcome: "ok" },

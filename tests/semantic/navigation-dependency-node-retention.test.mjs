@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -13,7 +14,7 @@ test("saving one body in a dependency cycle retains unrelated node bindings and 
       `import "./Unused${(i + 1) % 400}"\nexport const body${i} = ${i}\n`)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     const exact = async () => {
       const response = await query()
@@ -61,7 +62,7 @@ for (const changeKind of ["topology", "body"]) test(changeKind === "topology"
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     const uri = f.uri(`${folder}/Main.ets`)
     f.session.openDocument({ uri, version: 1, text: main })
-    const baseline = await f.session.request("textDocument/typeDefinition", { textDocument: { uri },
+    const baseline = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(baseline.error, undefined, JSON.stringify(baseline))
     const file = path.join(sourceRoot, "Unused350.ts"), name = changeKind === "body" ? "GlobalThing" : "AfterCancelledGraph"
@@ -95,7 +96,7 @@ for (const changeKind of ["topology", "body"]) test(changeKind === "topology"
     } finally { fs.writeFileSync(path.join(signals, "resume-node-catalog"), "resume") }
     const cancelled = await f.session.transport.response(81, 10_000)
     assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
-    const retry = await f.session.request("textDocument/typeDefinition", params)
+    const retry = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     const rows = fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
     const paused = JSON.parse(fs.readFileSync(path.join(signals, "node-catalog-paused"), "utf8"))
     assert.ok(paused.threadId > 0)
@@ -145,7 +146,7 @@ test("opening one unchanged overlay retains unrelated dependency-cycle binding o
     const rows = () => fs.readFileSync(path.join(f.directory, "graph-node-retention.jsonl"), "utf8")
       .trim().split("\n").filter(Boolean).map(JSON.parse)
     const exact = async () => {
-      const result = await f.session.request("textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
+      const result = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
         position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -210,7 +211,7 @@ test("topology changes maintain reverse edges without rebuilding an unchanged gr
     f.session.openDocument({ uri, version: 1, text })
     await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === uri && m.params.version === 1, 10_000)
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri }, position: positionAt(text, text.indexOf(name) + 1) })
     const warm = await query()
     assert.equal(warm.error, undefined, JSON.stringify(warm))
@@ -271,7 +272,7 @@ test("shared resolution ownership stays bounded across repeated saved bodies and
     assert.ok(first, "select the actual shared owner's original containing source")
     const file = path.join(sourceRoot, first[0]), original = fs.readFileSync(file, "utf8")
     const query = async () => {
-      const response = await f.session.request("textDocument/typeDefinition", { textDocument: {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: {
         uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {

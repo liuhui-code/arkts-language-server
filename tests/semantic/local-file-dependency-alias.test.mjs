@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs/promises"
 import path from "node:path"
 import test from "node:test"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { LspSession } from "../support/lsp-session.mjs"
@@ -34,7 +35,7 @@ test("repeated local package imports reuse original package identity and reject 
       message => message.params.phase === "complete", 20_000)
     assert.equal(prepared.params.report.semanticState, "ready", JSON.stringify(prepared.params))
     const params = { textDocument: { uri: f.uri("app/src/main/ets/Main.ets") }, position: { line: 1, character: 29 } }
-    const result = await f.session.request("textDocument/definition", params)
+    const result = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri: f.uri(target), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 19 } } }])
@@ -50,7 +51,7 @@ test("repeated local package imports reuse original package identity and reject 
     const changed = await f.session.request("textDocument/definition", params)
     assert.equal(changed.error?.code, -32803, JSON.stringify(changed))
     assert.equal(changed.result, undefined)
-    const recovered = await f.session.request("textDocument/definition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: f.uri(target), range: {
       start: { line: 1, character: 13 }, end: { line: 1, character: 19 } } }])
@@ -114,7 +115,7 @@ async function verifyAlias(t, keepInactive = false) {
       (message) => message.params.uri === consumerUri && message.params.version === 1, 10_000)
     session.openDocument({ uri: consumerUri, version: 1, text: consumer })
     const diagnostics = (await publication).params.diagnostics
-    const definition = await session.request("textDocument/definition", {
+    const definition = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: consumerUri }, position,
     }, { timeoutMs: 10_000 })
     assert.equal(definition.error, undefined, JSON.stringify(definition))

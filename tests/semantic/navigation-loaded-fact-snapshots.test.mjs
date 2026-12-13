@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -16,7 +17,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`hot navigation reuse
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
     for (let i = 0; i < 3; i++) {
-      const answer = await f.session.request("textDocument/typeDefinition", params)
+      const answer = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(answer.error, undefined, JSON.stringify(answer))
       assert.deepEqual(answer.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
@@ -32,7 +33,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`hot navigation reuse
     const fresh = await f.session.request("textDocument/typeDefinition", params)
     if (fresh.error) assert.equal(fresh.error.code, -32803, JSON.stringify(fresh))
     else assert.deepEqual(fresh.result, [])
-    const recovered = await f.session.request("textDocument/typeDefinition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [])
     assert.equal(f.events().filter(row => row.event === "semantic.worker.started").length, 1)

@@ -83,6 +83,59 @@ Duplicate disk notification scenarios also pass 5/5 while preserving exact
 rebuild counts, physical identity/byte checks, and colliding-stat guards. Evidence:
 `integration-safety-oracles-green.log` and `integration-disk-notification-green.log`.
 
+## Integration defect: background admission and obsolete open interest
+
+Parent: `97016f7`. The complete public group-retention transcript was RED (9/10),
+with the cross-root overlay case exhausting its three visible handoffs. Actual
+events showed an A navigation repeatedly settling while B's automatic preparation
+was still active. Its no-op join had not awaited the admission barrier. A completed
+foreground A preparation could also reschedule an older opened B interest solely
+because its URI differed, projecting the model back before the next client query.
+
+The background navigation producer now waits for the observed same-generation
+automatic preparation barrier. Group tasks compare the interest captured at their
+start with the current interest before rescheduling. Existing tasks, input revisions,
+generation checks, independent cancellation and the single Worker remain in place.
+The original navigation response still ends immediately; no business query is replayed.
+
+Evidence accumulated on the correction:
+
+- Deep-dependency and HMS SDK files: 35/35 pass.
+- Source lifetime/origin and complete group-retention files: 41/41 pass.
+- Node retention, actual cancellation and navigation sharing/scheduling files: 26/26 pass.
+- Navigation input, role-fact, final-member and saved-delta files: 59/59 pass.
+- Partial project, split SDK selection/resolution and layer inventory: 42/42 pass.
+- Reference byte evidence and anchor-reuse characterization: 33/33 pass.
+
+All these complete-file runs have zero skips/todo/cancelled. The SDK test's twenty
+cases were GREEN before extracting selection vs declaration-resolution tests;
+the split is covered by the 42-test run. The earlier local/installed package split
+passed 30/30 after extraction, including inventory. The anchor-replay fixture was
+extracted only after its complete characterization was GREEN; its final regression
+passed with the final group, independent-consumer, installed-package and navigation
+scheduling/coalescing files: 77/77 pass, zero skips/todo/cancelled. Latest
+`pnpm check` and runtime build pass.
+
+Additional reference invalidation files pass 6/6, and both legacy/L04 interactive
+lane policies pass 2/2. They retain the old original-request `null` terminal, the
+new successful definition request, the exact success log sequence, and rejection
+of edited reference snapshots. The optional SDK core/full interactive-capture
+control passes both selected tests (10 unrelated name-pattern skips); this focused
+control is not represented as an entire-file or full-gate pass.
+
+Pure input-count fixtures delay unrelated automatic diagnostics; dedicated
+diagnostic interaction tests remain unchanged. The old empty-result fallback's
+96 extra body reads and weak-directory rescans are no longer expected. Those cases
+now require one real definition per empty query, no implicit fallback, refusal of
+unnotified changed old results, and explicit complete READY certification before
+recovered exact locations. Incomplete original membership still does not qualify
+complete references or rename. The paced-open fixture uses a blocking foreground
+hover to drain mutations, while the final navigation keeps its exact overlay oracle.
+
+Logs for these runs are retained under the same local `.bench` directory. The
+initial full run is discovery evidence, including obsolete contract failures; it is
+not a clean full-gate pass. Final integration status must state that distinction.
+
 ## Existing file-size debt
 
 The branch still contains four handwritten files above 500 lines:

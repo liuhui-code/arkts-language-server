@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import { pathToFileURL } from "node:url"
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
@@ -81,7 +82,7 @@ test("cold compiler snapshots consume the admitted read identity without duplica
       message => message.params.rootUri === f.rootUri && message.params.phase === "complete", 20_000)
     assert.equal(prepared.params.report.semanticState, "ready", JSON.stringify(prepared.params))
     const params = { textDocument: { uri: f.uri("Main.ets") }, position: positionAt(main, main.lastIndexOf("value299") + 1) }
-    const definition = await f.session.request("textDocument/definition", params)
+    const definition = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(definition.error, undefined, JSON.stringify(definition))
     assert.deepEqual(definition.result, [{ uri: f.uri("Dep299.ets"), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 21 } } }])
@@ -107,7 +108,7 @@ test("cold compiler snapshots consume the admitted read identity without duplica
     // authorizes silently restamping the previous cold-load proof.
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: f.uri("Dep299.ets"), type: 2 }] } })
-    const current = await f.session.request("textDocument/definition", params)
+    const current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.equal(current.result[0].range.start.line, 1, "borrowed load identity cannot certify an old source location")
     assert.deepEqual((await f.session.close()).exit, { code: 0, signal: null })
@@ -140,7 +141,7 @@ test("original cold read provenance cannot certify bytes changed before registry
     const ready = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
     assert.equal(ready.error, undefined, JSON.stringify(ready))
     assert.equal(ready.result.semanticState, "ready", JSON.stringify(ready))
-    const current = await f.session.request("textDocument/definition", {
+    const current = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: positionAt(main, main.lastIndexOf("value299") + 1) })
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual(current.result, [{ uri: f.uri("Dep299.ets"), range: {
@@ -185,7 +186,7 @@ for (const count of [128, 4608]) {
       const uri = pathToFileURL(path.join(root, "Main.ets")).href
       session.openDocument({ uri, version: 1, text: main })
       for (const withinName of [1, 2]) {
-        const response = await session.request("textDocument/definition", {
+        const response = await preparedNavigation(session, "textDocument/definition", {
           textDocument: { uri }, position: positionAt(main, main.indexOf("new Counter") + 4 + withinName),
         }, { timeoutMs: 30_000 })
         assert.equal(response.error, undefined, JSON.stringify(response.error))

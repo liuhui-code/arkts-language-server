@@ -110,13 +110,27 @@ export class WorkerGroupPreparation {
       this.automaticGenerations.set(root, this.port.currentGeneration?.(root))
     }))
   }
+  /** The navigation response is already terminal. Its background handoff must
+   * await the admission barrier it observed, rather than immediately settle a no-op join. */
+  async joinNavigation(uri: string, version: number, signal?: AbortSignal, source?: DocumentSnapshot): Promise<void> {
+    const document = this.port.document(uri) ?? source
+    if (!document) return
+    const root = document.workspaceId
+    for (;;) {
+      if (this.scheduled.has(root)) await wait(new Promise<void>(resolve => setImmediate(resolve)), signal)
+      const automatic = this.automatic.get(root), generation = this.automaticGenerations.get(root)
+      if (!automatic || generation !== undefined && generation !== this.port.currentGeneration?.(root)) break
+      await wait(automatic, signal)
+    }
+    await this.join(uri, version, true, signal, undefined, source)
+  }
   async join(uri: string, version: number, foreground: boolean, signal?: AbortSignal, consumer?: WorkerPreparationConsumer,
     source?: DocumentSnapshot): Promise<void> {
     checkpoint(signal)
     const document = this.port.document(uri) ?? source
     if (!document) return
     if (document.version !== version) throw stale()
-    const root = document.workspaceId, revision = this.revision(root)
+    const root = document.workspaceId, revision = this.revision(root), interest = this.interests.get(root)
     await this.port.admit(root, foreground, signal)
     const generation = await this.port.generation(root, signal)
     checkpoint(signal)
@@ -157,7 +171,7 @@ export class WorkerGroupPreparation {
         const current = this.tasks.get(key)
         if (current?.task === task) current.settled = true
         lifetime.release()
-        if (!this.disposed && (revision !== this.revision(root) || this.interests.get(root) !== uri)) this.schedule(root)
+        if (!this.disposed && (revision !== this.revision(root) || this.interests.get(root) !== interest)) this.schedule(root)
       })
       attempt = { root, revision, generation, controller, task, lifetime, settled: false }
       this.tasks.set(key, attempt)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import os from "node:os"
@@ -182,7 +183,7 @@ test("module-root entries and installed package dependency closures remain avail
   ].join("\n")
   const session = await fixture.start(source)
   for (const [name, line, expectedPath] of [["ModuleRootClass", 2, moduleEntry], ["PackageClass", 3, installedEntry]]) {
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: fixture.uri },
       position: { line, character: source.split("\n")[line].indexOf(name) + 1 },
     })

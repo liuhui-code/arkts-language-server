@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -70,7 +71,7 @@ test("partial projects retain the Program when an unchanged compiler dependency 
       const source = sources[name], offset = source.lastIndexOf(token) + 1
       const position = { line: source.slice(0, offset).split("\n").length - 1,
         character: offset - source.lastIndexOf("\n", offset - 1) - 1 }
-      const result = await f.session.request("textDocument/definition", {
+      const result = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri: f.uri(name) }, position,
       })
       assert.equal(result.error, undefined, JSON.stringify(result))
@@ -133,7 +134,7 @@ test("comment completion and import details reuse prepared inputs in a complete 
     mark("initialization-ready")
     const uri = f.uri("Main.ets"), original = f.sources["Main.ets"]
     f.session.openDocument({ uri, version: 1, text: original })
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 } })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
     assert.equal(definition.result[0].uri, f.uri("Unopened.ets"))
@@ -224,7 +225,7 @@ test("unchanged partial-project definition and member completion retain one sema
     const uri = f.uri("Main.ets")
     f.session.openDocument({ uri, version: 1, text: source })
     const position = { line: 2, character: "export const result = instance.va".length }
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri }, position,
     }, { timeoutMs: 20_000 })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
