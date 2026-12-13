@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process"
 import test from "node:test"
 import { pathToFileURL } from "node:url"
 import { LspSession } from "./support/lsp-session.mjs"
+import { preparedNavigation } from "./support/prepared-navigation-lsp.mjs"
 import { LspProcess, projectRoot } from "./support/lsp-process.mjs"
 import { closeProductionFixture, shutdownProductionSession } from "./support/production-session-lifecycle.mjs"
 
@@ -29,7 +30,7 @@ test("an unusable configured cache warns through public LSP without disabling lo
   assert.match(warning.params.message, /configured.*Workspace indexing is unavailable/)
   const uri = pathToFileURL(file).href
   session.openDocument({ uri, version: 1, text })
-  const result = await session.request("textDocument/definition", { textDocument: { uri }, position: { line: 1, character: 3 } })
+  const result = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri }, position: { line: 1, character: 3 } })
   assert.deepEqual(result.result, [{ uri, range: { start: { line: 0, character: 13 }, end: { line: 0, character: 25 } } }])
   assert.equal(fs.readFileSync(blocked, "utf8"), "preserve configured input")
 })

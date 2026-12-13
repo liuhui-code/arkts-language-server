@@ -1,8 +1,8 @@
-// Public cancellation/freshness matrix. Opportunity-only auxiliary reads use null
+// Public cancellation/freshness matrix. Navigation and opportunity-only reads use null
 // for unavailable/stale responses; precise hot answers are tested separately.
 export const semanticReliabilityRequests = [
-  ["textDocument/definition", { position: { line: 0, character: 0 } }, []],
-  ["textDocument/typeDefinition", { position: { line: 0, character: 0 } }, []],
+  ["textDocument/definition", { position: { line: 0, character: 0 } }, null],
+  ["textDocument/typeDefinition", { position: { line: 0, character: 0 } }, null],
   ["textDocument/implementation", { position: { line: 0, character: 0 } }, []],
   [
     "textDocument/references",

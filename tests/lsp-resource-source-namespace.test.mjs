@@ -6,6 +6,7 @@ import test from "node:test"
 import { pathToFileURL } from "node:url"
 import { createReadinessFixture, initializeReadinessFixture } from "./support/semantic-readiness-lsp.mjs"
 import { projectRoot } from "./support/lsp-process.mjs"
+import { preparedNavigation } from "./support/prepared-navigation-lsp.mjs"
 import { createTestResourceScope } from "./support/test-resource-scope.mjs"
 import { nativeWireAuditOptions, readNativeWireAudit } from "./support/native-wire-audit-options.mjs"
 
@@ -63,7 +64,7 @@ test(`Stage resource/source namespace respects physical aliases: ${mode} (config
   }
   const main = f.uri(names["Main.ets"])
   f.session.openDocument({ uri: main, version: 1, text: f.sources["Main.ets"] })
-  const definition = () => f.session.request("textDocument/definition", { textDocument: { uri: main },
+  const definition = () => preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri: main },
     position: { line: 1, character: 28 } })
   const before = await definition()
   assert.equal(before.error, undefined); assert.equal(before.result.length, 1)
