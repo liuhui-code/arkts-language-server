@@ -1,5 +1,8 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
 import test from "node:test"
+import { projectRoot } from "../support/lsp-process.mjs"
 
 import { applyTextEdits } from "../support/lsp-edits.mjs"
 import {
@@ -92,10 +95,11 @@ test("interactive requests immediately observe public API edits and current call
 
 test("interactive navigation recovers current overlays after a real post-L3 Worker replacement",
   { timeout: 60_000 }, async t => {
-    // The 64 MiB profile qualifies physical replacement, not the normal policy budget.
-    for (const env of [{ ARKTS_MEMORY_BUDGET_MB: "64" }, { ...selectedL03Policy, ARKTS_MEMORY_BUDGET_MB: "64" }]) {
+    // A finite low-budget window qualifies replacement; normal reads retain their models.
+    for (const env of [{}, selectedL03Policy]) {
       const fixture = createFixture(t)
-      const session = await startSession(t, fixture, true, { ...env, ARKTS_L01_SEMANTIC_WORKER_RECYCLE: "1" })
+      const session = await startSession(t, fixture, true, { ...env, ARKTS_L01_SEMANTIC_WORKER_RECYCLE: "1",
+        NODE_OPTIONS: `--require=${JSON.stringify(path.join(projectRoot, "tests/fixtures/recycle-budget-window.cjs"))}` })
       await warmAndPromote(session, fixture)
       await assertNavigation(session, fixture)
       const consumer = `// kept across recycle 😀\n${fixture.sources["ZConsumer.ets"]}`
@@ -105,15 +109,26 @@ test("interactive navigation recovers current overlays after a real post-L3 Work
       assert.deepEqual(errors.map(item => item.code), [2322])
       assert.deepEqual(errors[0].range,
         location(fixture, "ZConsumer.ets", consumer, consumer.indexOf("broken"), "broken").range)
-      const pressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
-      assert.deepEqual(pressure.result, { applied: "level3" }, JSON.stringify(pressure.error))
-      await waitForEvent(fixture, event => event.event === "semantic.context.evict"
-        && event.reason === "memory-level3")
-      const recycle = await session.request("arkts/benchmark/recycleSemanticWorker", {}, { timeoutMs: 20_000 })
+      const window = path.join(fixture.directory, "recycle-budget-window.json")
+      fs.writeFileSync(window, JSON.stringify({ budgetBytes: 64 * 1024 * 1024 }))
+      let recycle
+      try {
+        const pressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
+        assert.deepEqual(pressure.result, { applied: "level3" }, JSON.stringify(pressure.error))
+        await waitForEvent(fixture, event => event.event === "semantic.context.evict"
+          && event.reason === "memory-level3")
+        recycle = await session.request("arkts/benchmark/recycleSemanticWorker", {}, { timeoutMs: 20_000 })
+      } finally { fs.rmSync(window, { force: true }) }
       assert.equal(recycle.error, undefined, JSON.stringify(recycle.error))
       assert.equal(recycle.result.recycled, true)
       assert.ok(recycle.result.oldThreadId > 0 && recycle.result.newThreadId > 0)
       assert.notEqual(recycle.result.oldThreadId, recycle.result.newThreadId)
+      if (env.ARKTS_L03_COST_AWARE_EVICTION === "1") {
+        const pressure = fs.readFileSync(path.join(fixture.directory, "recycle-budget-observed.jsonl"), "utf8")
+          .trim().split("\n").map(JSON.parse)
+        assert.ok(pressure.some(row => row.threadId === recycle.result.oldThreadId && row.rss > row.budgetBytes),
+          "the replaced Worker observed actual RSS above its controlled budget")
+      }
       await assertNavigation(session, fixture, { consumer })
       const restored = `// latest after recycle 😀\n${fixture.sources["ZConsumer.ets"]}`
       session.changeDocument({ uri: fixture.uri("ZConsumer.ets"), version: 3, text: restored })

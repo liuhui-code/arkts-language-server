@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -8,7 +9,7 @@ import { positionAt } from "../support/resident-interactive-lsp.mjs"
 
 for (const consistency of [undefined, "strict-disk"])
 for (const completeSdk of [false, true])
-for (const outcome of ["accepted", "rejected"])
+for (const outcome of ["accepted", "rejected", "pending"])
   test(`delayed ${outcome} watch registration cannot authorize stale disk input or block preparation (completeSdk=${completeSdk}, ${consistency ?? "snapshot"})`,
     { timeout: 40_000 }, async t => {
       const { f, folder, sourceRoot, main, global } = createSdkPartialScopeFixture(t, undefined, { ARKTS_QUERY_INPUT_CONSISTENCY: consistency })
@@ -30,12 +31,12 @@ for (const outcome of ["accepted", "rejected"])
         position: positionAt(main, main.indexOf("GlobalThing") + 1) }
       const expected = line => [{ uri: f.uri(`${folder}/Global.ets`), range: {
         start: { line, character: 6 }, end: { line, character: 17 } } }]
-      const warm = await f.session.request("textDocument/typeDefinition", params)
+      const warm = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(warm.error, undefined, JSON.stringify(warm))
       assert.deepEqual(warm.result, expected(0))
       // This edit belongs to the registration gap: deliberately send no watch event.
       fs.writeFileSync(path.join(sourceRoot, "Global.ets"), "\n" + global)
-      f.session.transport.send({ jsonrpc: "2.0", id: registration.id,
+      if (outcome !== "pending") f.session.transport.send({ jsonrpc: "2.0", id: registration.id,
         ...(outcome === "accepted" ? { result: null } : { error: { code: -32603, message: "test client cannot watch" } }) })
       const first = await f.session.request("textDocument/typeDefinition", params)
       if (consistency === undefined) {
@@ -52,7 +53,7 @@ for (const outcome of ["accepted", "rejected"])
           assert.equal(first.result, undefined)
         } else assert.deepEqual(first.result, expected(1))
       }
-      const recovered = await f.session.request("textDocument/typeDefinition", params)
+      const recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
       assert.equal(recovered.error, undefined, JSON.stringify(recovered))
       assert.deepEqual(recovered.result, expected(1))
       t.diagnostic(JSON.stringify({ outcome, completeSdk, registrationId: registration.id, first, recovered,
@@ -89,7 +90,7 @@ for(const mutation of ['edit','move'])for(const outcome of ['accepted','rejected
    start:{line:1,character:6},end:{line:1,character:17}}}]
   const queries=[]
   for(let attempt=0;attempt<2;attempt++){
-   const begin=performance.now(),result=await f.session.request('textDocument/typeDefinition',params)
+   const begin=performance.now(),result=await preparedNavigation(f.session,'textDocument/typeDefinition',params)
    queries.push({attempt,durationMs:performance.now()-begin,result})
    if(attempt===0&&result.error){assert.equal(result.error.code,-32803);assert.equal(result.result,undefined)}
    else{assert.equal(result.error,undefined,JSON.stringify(result));assert.deepEqual(result.result,expected)}

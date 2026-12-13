@@ -21,6 +21,9 @@ async function fixture(t, controlled = false) {
     assert.ok(response.result.some(item => (item.uri ?? item.targetUri) === uri
       && (item.range ?? item.targetSelectionRange).start.line === i * 3 + (type ? 0 : 1)), JSON.stringify(response))
   }
+  const warmed = await c.request("textDocument/hover", params(0))
+  assert.equal(warmed.error, undefined, JSON.stringify(warmed))
+  assert.ok(warmed.result, JSON.stringify(warmed))
   for (const type of [false, true]) {
     check(await c.request(type ? "textDocument/typeDefinition" : "textDocument/definition", params(0)), 0, type)
   }
@@ -79,11 +82,11 @@ for (const reopen of [false, true]) {
       // this proves the server applied the public mutation, rather than relying on timing.
       const revoked = await Promise.race(pending.slice(2))
       assert.equal(revoked.error, undefined, JSON.stringify(revoked))
-      assert.deepEqual(revoked.result, [])
+      assert.equal(revoked.result, null)
       fs.writeFileSync(path.join(directory, "burst-window-release"), "released")
       for (const response of await Promise.all(pending)) {
         assert.equal(response.error, undefined, JSON.stringify(response))
-        assert.deepEqual(response.result, [])
+        assert.equal(response.result, null)
       }
       singleTerminals(c, firstId)
       const current = await c.request("textDocument/hover", c.params(39))

@@ -2,10 +2,10 @@ import { WorkspaceMembershipAccess } from "./workspace-membership-access.js"
 import { OverlayDocumentMap } from "./overlay-document-map.js"
 import { beginCacheTransaction, captureCacheRecord, captureCacheClosure, rollbackCacheTransaction,
   type DocumentCacheTransaction as CacheTransaction } from "./document-cache-transaction.js"
-import { readProjectMembership, readProjectAdmissionToken, currentMembershipCapacityFailure } from "./project-membership-access.js"
+import { readProjectMembership, currentMembershipCapacityFailure } from "./project-membership-access.js"
 import { type ProjectMembershipRefresh } from "./project-membership-refresh.js"
 import { ManagedSourceNamespaces } from "./managed-source-namespaces.js"
-import { readAdmittedProjectSourceSnapshot } from "./admitted-project-source-read.js"
+import { WorkspaceSourceAccess } from "./workspace-source-access.js"
 import type { ManagedSourceDirectory, ManagedSourceRegistration } from "../../contracts/managed-source-namespace.js"
 import { sourcePathIdentities, createdSourcePathIdentities } from "./workspace-path-alias-identities.js"
 import fs from "node:fs"
@@ -148,6 +148,10 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
   private projectMembershipRevision = 0
   private readonly packageResolver: LocalPackageResolver
   private readonly resolutionInputs: WorkspaceResolutionInputs
+  private readonly sourceAccess = new WorkspaceSourceAccess({ entries: this.projectFileSets,
+    control: () => this.operationControl, native: () => !this.enumerateWorkspaceSources,
+    loaded: file => this.documents.get(file), overlay: file => this.overlayFor(file),
+  })
   private readonly membershipAccess = new WorkspaceMembershipAccess({
     entries: this.projectFileSets, overlays: root => this.membershipOverlays(root), control: () => this.operationControl,
     scan: root => this.scanProjectMembership(root), nextRevision: () => ++this.projectMembershipRevision,
@@ -309,26 +313,13 @@ export class SemanticDocumentStore implements ProjectFileAccessPort {
 
   overlayFor(filePath: string) { this.operationControl.checkpoint(); return this.documents.overlayFor(filePath) }
   overlayState() { this.operationControl.checkpoint(); return this.documents.overlayState() }
+  inputVersion(root: string) { return this.membershipAccess.version(root) }
   checkpoint(): void { this.operationControl.checkpoint() }
 
-  tokenFor(canonicalRootId: string, catalogRevision: number, filePath: string): ProjectFileAdmissionToken | undefined {
-    this.operationControl.checkpoint()
-    return readProjectAdmissionToken(this.projectFileSets, canonicalRootId, catalogRevision, filePath)
-  }
-  read(canonicalRootId: string, catalogRevision: number, filePath: string, token: ProjectFileAdmissionToken): string | null { return this.readSnapshot(canonicalRootId, catalogRevision, filePath, token)?.content ?? null }
-  readSnapshot(
-    canonicalRootId: string,
-    catalogRevision: number,
-    filePath: string,
-    token: ProjectFileAdmissionToken,
-  ) {
-    this.operationControl.checkpoint()
-    const resolvedPath = path.resolve(filePath)
-    if (this.tokenFor(canonicalRootId, catalogRevision, resolvedPath) !== token) return null
-    return readAdmittedProjectSourceSnapshot({ filePath: resolvedPath, canonicalRootId, token,
-      operationControl: this.operationControl,
-      nativeCatalog: this.enumerateWorkspaceSources ? undefined : this.projectFileSets.get(canonicalRootId) })
-  }
+  tokenFor(root: string, revision: number, file: string): ProjectFileAdmissionToken | undefined { return this.sourceAccess.tokenFor(root, revision, file) }
+  read(root: string, revision: number, file: string, token: ProjectFileAdmissionToken): string | null { return this.readSnapshot(root, revision, file, token)?.content ?? null }
+  readSnapshot(root: string, revision: number, file: string, token: ProjectFileAdmissionToken) { return this.sourceAccess.readSnapshot(root, revision, file, token) }
+  captureResultSourceProof(root: string, file: string) { return this.sourceAccess.captureResultSourceProof(root, file) }
   refreshProjectMembership(rootPath: string): ProjectMembershipRefresh { return this.membershipAccess.refresh(rootPath) }
 
   setManagedSourceNamespaces(rootPath: string, directories: readonly ManagedSourceDirectory[]): void {

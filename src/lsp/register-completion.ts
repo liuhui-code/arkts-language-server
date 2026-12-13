@@ -3,6 +3,7 @@ import { LSPErrorCodes, ResponseError, type ClientCapabilities, type Connection,
 import type { TextDocument } from "vscode-languageserver-textdocument"
 
 import type { DocumentSnapshot } from "../contracts/document.js"
+import { MAX_COMPLETION_ITEMS } from "../contracts/completion-limits.js"
 import type { SemanticCompletion, SemanticCompletionList, SemanticEnginePort,
   VersionedSemanticResult } from "../contracts/semantic-engine.js"
 import { CompletionResolutionStore } from "./completion-resolution-store.js"
@@ -11,7 +12,6 @@ import { invalidCompletionResolution, toLspCompletionItem, toLspResolvedCompleti
   type CompletionClientProfile } from "./completion-mapper.js"
 import type { SemanticRequestRunner } from "./semantic-request-runner.js"
 
-const MAX_COMPLETION_ITEMS = 256
 const DEFAULT_PROFILE: CompletionClientProfile = Object.freeze({
   commitCharacters: false, insertReplaceEdits: false, snippets: false,
 })

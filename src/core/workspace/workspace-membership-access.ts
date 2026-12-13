@@ -29,6 +29,7 @@ export class WorkspaceMembershipAccess {
   constructor(private readonly port: MembershipPort) { this.inputs = new CommittedMembershipInputs(port) }
 
   observe(rootPath: string) { return this.inputs.capture(rootPath, canonicalWorkspaceRoot(rootPath)) }
+  version(canonicalRootId: string) { return this.inputs.version(canonicalRootId) }
 
   refresh(rootPath: string) {
     const p = this.port

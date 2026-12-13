@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -19,7 +20,7 @@ test("module-private value navigation has a source-bound input domain", { timeou
   let version = 1
   for (const text of [original, original, original.replace("return TAG", "return TAG + TAG"), original]) {
     if (version > 1) f.session.changeDocument({ uri, version, text })
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(text, text.lastIndexOf("TAG") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri, range: {
@@ -50,7 +51,7 @@ test("parameter value navigation edits and repeats without inspecting unrelated 
   let version = 1
   for (const text of [original, original, original.replace("parameter + parameter", "parameter + parameter + 1"), original]) {
     if (version > 1) f.session.changeDocument({ uri, version, text })
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(text, text.lastIndexOf("parameter") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri, range: {
@@ -82,7 +83,7 @@ test("local value navigation edits and repeats without inspecting unrelated proj
   let version = 1
   for (const text of [original, original, original.replace("local + local", "local + local + local"), original]) {
     if (version > 1) f.session.changeDocument({ uri, version, text })
-    const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(text, text.lastIndexOf("local") + (version % 2 ? 1 : 5)) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri, range: {
@@ -150,10 +151,10 @@ test("bounded value navigation equals the same-input full compiler and refuses s
     else f.session.changeDocument({ uri, version: ++version, text })
     const params = { textDocument: { uri }, position: positionAt(text, text.lastIndexOf("local") + 1) }
     fs.writeFileSync(marker, "same-input full project compiler oracle")
-    const full = await f.session.request("textDocument/definition", params)
+    const full = await preparedNavigation(f.session, "textDocument/definition", params)
     fs.unlinkSync(marker)
     const before = f.events().filter(row => row.event === "navigation.source-owner.complete").length
-    const current = await f.session.request("textDocument/definition", params)
+    const current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(full.error, undefined, name + JSON.stringify(full))
     assert.equal(current.error, undefined, name + JSON.stringify(current))
     assert.ok(full.result.length, name + " must have actual compiler targets")
@@ -207,10 +208,10 @@ test("parameter and module-private definitions equal the full project across bin
     else f.session.changeDocument({ uri, version: ++version, text })
     const params = { textDocument: { uri }, position: positionAt(text, text.lastIndexOf("parameter") + cursor) }
     fs.writeFileSync(marker, "same-input actual full project oracle")
-    const full = await f.session.request("textDocument/definition", params)
+    const full = await preparedNavigation(f.session, "textDocument/definition", params)
     fs.unlinkSync(marker)
     const before = f.events().filter(row => row.event === "navigation.source-owner.complete").length
-    const bounded = await f.session.request("textDocument/definition", params)
+    const bounded = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(full.error, undefined, name + JSON.stringify(full))
     assert.equal(bounded.error, undefined, name + JSON.stringify(bounded))
     assert.ok(full.result.length, name + " must have real full-project targets")
@@ -244,10 +245,10 @@ test("navigation cost hints preserve Unicode and cursor boundaries without grant
     const offset = text.lastIndexOf(name) + (qualified ? name.length : 1)
     const params = { textDocument: { uri }, position: positionAt(text, offset) }
     fs.writeFileSync(marker, "actual full compiler oracle before cost hint")
-    const full = await f.session.request("textDocument/definition", params)
+    const full = await preparedNavigation(f.session, "textDocument/definition", params)
     fs.unlinkSync(marker)
     const count = () => f.events().filter(e => e.event === "navigation.source-owner.complete").length
-    const before = count(), bounded = await f.session.request("textDocument/definition", params)
+    const before = count(), bounded = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(full.error, undefined, body + JSON.stringify(full))
     assert.equal(bounded.error, undefined, body + JSON.stringify(bounded))
     assert.ok(full.result.length, body)
@@ -265,7 +266,7 @@ test("an arrow parameter after a large embedded literal does not stall before it
   await initializeReadinessFixture(f, 100)
   const uri = f.uri(`${folder}/Main.ets`)
   f.session.openDocument({ uri, version: 1, text })
-  const response = await f.session.request("textDocument/definition", {
+  const response = await preparedNavigation(f.session, "textDocument/definition", {
     textDocument: { uri }, position: positionAt(text, text.lastIndexOf("parameter") + 1),
   }, { timeoutMs: 10000 }) // Existing protocol observation bound, not a 500ms SLA.
   assert.equal(response.error, undefined, JSON.stringify(response))
@@ -287,7 +288,7 @@ test("a script-global variable retains external declaration merging", { timeout:
   await initializeReadinessFixture(f, 100)
   const uri = f.uri(`${folder}/Main.ets`)
   f.session.openDocument({ uri, version: 1, text: main })
-  const response = await f.session.request("textDocument/definition", { textDocument: { uri },
+  const response = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
     position: positionAt(main, main.lastIndexOf("TAG") + 1) })
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.equal(response.result.length, 2, "global interface and value share the actual compiler symbol")
@@ -315,11 +316,11 @@ for (const [name, main, barrel, augmentation, symbol] of [
   f.session.openDocument({ uri, version: 1, text: main })
   const params = { textDocument: { uri }, position: positionAt(main, main.lastIndexOf(symbol) + 1) }
   fs.writeFileSync(marker, "full project augmentation oracle")
-  const full = await f.session.request("textDocument/definition", params)
+  const full = await preparedNavigation(f.session, "textDocument/definition", params)
   fs.unlinkSync(marker)
   const before = f.events().filter(row => row.event === "navigation.source-owner.complete").length
   for (let i = 0; i < 2; i++) {
-    const response = await f.session.request("textDocument/definition", params)
+    const response = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.equal(full.error, undefined, JSON.stringify(full))
     assert.deepEqual(response.result, full.result)

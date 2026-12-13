@@ -27,7 +27,7 @@ test("SDK configuration received during replay controls the exact definition tar
   f.configure(sdkB)
   await f.barrier()
   f.release()
-  const definition = await f.definition("Main.ets", 1, main.indexOf("selectedSDK") + 2)
+  const definition = await f.preparedDefinition("Main.ets", 1, main.indexOf("selectedSDK") + 2)
   f.report.observations.final = await f.readiness()
   const character = declaration.indexOf("selectedSDK")
   assert.deepEqual(definition.result, [{ uri: pathToFileURL(declarationB).href, range: {

@@ -387,3 +387,37 @@ function modelFixture(t) {
   const createModel = (selection) => new HarmonyProjectModel(root, selection)
   return { root, profilePath: path.join(root, "build-profile.json5"), model: createModel(), createModel }
 }
+
+test("a failed module retains known dependencies without inserting undefined reverse identities", t => {
+  const fixture = declaredModule(t), broken = path.join(fixture.root, "broken")
+  fs.mkdirSync(broken)
+  fs.writeFileSync(path.join(broken, "build-profile.json5"), "{targets:[{name:'other'}]}")
+  fs.writeFileSync(path.join(broken, "oh-package.json5"), "{name:'broken',dependencies:{alpha:'file:../alpha'}}")
+  fs.writeFileSync(path.join(fixture.moduleRoot, "oh-package.json5"), "{name:'alpha'}")
+  fixture.profile.modules.push({ name: "broken", srcPath: "./broken", targets: [{ name: "default" }] })
+  fs.writeFileSync(fixture.profilePath, JSON.stringify(fixture.profile))
+  const graph = fixture.model.semanticGraph()
+  assert.equal(graph.complete, false)
+  assert.deepEqual(graph.units.map(unit => unit.identity.module), ["alpha"])
+  assert.deepEqual(graph.units[0].reverseDependencies, [])
+  assert.equal(graph.failures[0].module, "broken")
+  assert.deepEqual(graph.failures[0].dependencies.map(identity => identity.module), ["alpha"])
+})
+
+test("a physically forbidden dependency stays explicit and its exclusion proof rejects link replacement", t => {
+  const fixture = declaredModule(t), outside = path.join(path.dirname(fixture.root), "outside")
+  fs.mkdirSync(outside)
+  const link = path.join(fixture.moduleRoot, "Dependency")
+  fs.symlinkSync(outside, link, process.platform === "win32" ? "junction" : "dir")
+  fs.writeFileSync(path.join(fixture.moduleRoot, "oh-package.json5"),
+    "{name:'alpha',dependencies:{other:'file:./Dependency'}}")
+  fixture.model.enableConfigurationWitness()
+  const graph = fixture.model.semanticGraph()
+  assert.equal(graph.complete, false, "a rejected manifest edge is not a complete graph")
+  assert.equal(graph.units[0].unresolvedDependencies[0].reason, "local-dependency-outside-workspace")
+  const proof = fixture.model.captureConfigurationProof(() => {})
+  assert.ok(proof?.current(() => {}), "exclusion must be owned by actual path-load evidence")
+  fs.unlinkSync(link)
+  fs.symlinkSync(fixture.moduleRoot, link, process.platform === "win32" ? "junction" : "dir")
+  assert.equal(proof.current(() => {}), false, "the previous outside-boundary decision cannot survive a new physical target")
+})

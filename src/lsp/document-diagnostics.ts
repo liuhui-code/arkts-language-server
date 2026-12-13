@@ -47,6 +47,7 @@ export function createDocumentDiagnostics({
   const pending = new Map<string, PendingDiagnostics>()
   const deferredUris = new Set<string>()
   const preparationDeferred = new Set<string>()
+  const preparationRevisions = new Map<string, object>()
   const workspaceEpochs = new Map<string, number>()
   const dirtyWorkspaces = new Map<string, number>()
   let refreshTimer: NodeJS.Timeout | undefined
@@ -83,6 +84,7 @@ export function createDocumentDiagnostics({
     const timer = setTimeout(async () => {
       const task = pending.get(document.uri)
       if (task?.controller === controller) task.phase = "preparing"
+      let preparationRevision: object | undefined
       try {
         if (!isCurrentWorkspace()) return
         if (Number.isSafeInteger(TEST_DIAGNOSTIC_DELAY_MS)
@@ -96,6 +98,7 @@ export function createDocumentDiagnostics({
         if (!task || controller.signal.aborted || !isCurrentWorkspace()
           || pending.get(document.uri)?.controller !== controller) return
         task.phase = "semantic"
+        preparationRevision = preparationRevisions.get(documentSnapshot.workspaceId)
         const result = await semantic.diagnose({
           document: documentSnapshot,
           signal: controller.signal,
@@ -117,8 +120,14 @@ export function createDocumentDiagnostics({
         if (error instanceof Error && "code" in error && error.code === "preparation-pending") {
           if (!controller.signal.aborted && !disposed && isCurrentWorkspace()
             && pending.get(document.uri)?.controller === controller) {
-            preparationDeferred.add(document.uri)
-            connection.console.log(`ArkTS diagnostics deferred: ${error.message}`)
+            // Completion can arrive before this pending terminal. Subscribe to
+            // that original revision or retry; never wait for an already sent event.
+            const current = documents.get(document.uri)
+            if (current && preparationRevisions.get(documentSnapshot.workspaceId) !== preparationRevision) update(current)
+            else {
+              preparationDeferred.add(document.uri)
+              connection.console.log(`ArkTS diagnostics deferred: ${error.message}`)
+            }
           }
           return
         }
@@ -203,6 +212,8 @@ export function createDocumentDiagnostics({
   // Preparation is not an input mutation: retain epoch/yield accounting and
   // resume only the deferred interests, using the latest open document.
   const unsubscribePreparation = semantic.onDidPrepareProject?.(rootUri => {
+    if (disposed) return
+    preparationRevisions.set(rootUri, {})
     for (const uri of preparationDeferred) {
       const document = documents.get(uri)
       if (!document) { preparationDeferred.delete(uri); continue }
@@ -285,6 +296,7 @@ export function createDocumentDiagnostics({
       yielded.clear()
       deferredUris.clear()
       preparationDeferred.clear()
+      preparationRevisions.clear()
       dirtyWorkspaces.clear()
       workspaceEpochs.clear()
       clearTimeout(refreshTimer)

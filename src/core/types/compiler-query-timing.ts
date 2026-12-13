@@ -11,6 +11,15 @@ let observedProgramBuildClock = 0
 // Inner traced callbacks clear the collector; retain only their positive grouped build evidence.
 let observedProgramBuildCostMs = 0
 
+/** The pinned collector consumes records on read. Its direct consumers must
+ * retain positive evidence before a later nested observer sees an empty set. */
+export function recordCompilerProgramBuild(events: number, costMs: number): void {
+  if (events > 0 && Number.isFinite(costMs) && costMs >= 0) {
+    observedProgramBuildClock += 1
+    observedProgramBuildCostMs += costMs
+  }
+}
+
 export interface CompilerQueryTiming {
   readonly durationMs: number
   readonly collectorAvailable: boolean
@@ -51,10 +60,7 @@ export function traceCompilerQuery<Result>(
         .filter(event => event.name === "createProgram")
       const createProgramMs = programEvents.reduce((total, event) => total + event.duration / 1_000_000, 0)
       if (!Number.isFinite(createProgramMs)) return { result, timing: unavailable }
-      if (programEvents.length > 0) {
-        observedProgramBuildClock += 1
-        observedProgramBuildCostMs += createProgramMs
-      }
+      recordCompilerProgramBuild(programEvents.length, createProgramMs)
       return { result, timing: {
         durationMs, collectorAvailable: true, createProgramMs,
         createProgramEvents: programEvents.length,

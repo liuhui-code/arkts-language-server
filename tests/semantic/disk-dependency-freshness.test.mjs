@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 import { startReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 
@@ -28,7 +29,7 @@ test("an in-flight dependency disk edit cannot publish its pre-read declaration 
     assert.deepEqual(response.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 },
     } }], "re-admission before compilation must use the current declaration, never the pre-read line zero")
-    const recovered = await session.request("textDocument/definition", params, { timeoutMs: 20_000 })
+    const recovered = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 20_000 })
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 },
@@ -64,7 +65,7 @@ test("an explicit READY query rejects an in-flight dependency edit and recertifi
     const stale = await ready(false)
     assert.notEqual(stale.semanticState, "ready", JSON.stringify(stale))
     assert.equal(stale.semanticGeneration, null)
-    const recovered = await session.request("textDocument/definition", params, { timeoutMs: 20_000 })
+    const recovered = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 20_000 })
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 },
@@ -94,7 +95,7 @@ test("an opened caller cannot publish a dependency changed during final disk ver
     const oldLocation = [{ uri: uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 },
     } }]
-    assert.deepEqual((await session.request("textDocument/definition", params)).result, oldLocation)
+    assert.deepEqual((await preparedNavigation(session, "textDocument/definition", params)).result, oldLocation)
     fs.writeFileSync(path.join(directory, "mutate-read-dependency.json"),
       JSON.stringify({ text: current, finalVerificationOnly: true }), { flag: "wx" })
     const response = await session.request("textDocument/definition", params, { timeoutMs: 20_000 })
@@ -106,7 +107,7 @@ test("an opened caller cannot publish a dependency changed during final disk ver
     t.diagnostic(JSON.stringify({ response, witness, entry: "opened" }))
     assert.equal(response.error?.code, -32803)
     assert.equal(response.result, undefined, "the previous compiler location cannot pass a changed final source read")
-    const recovered = await session.request("textDocument/definition", params, { timeoutMs: 20_000 })
+    const recovered = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 20_000 })
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 },

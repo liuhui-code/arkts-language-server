@@ -1,5 +1,15 @@
 # Architecture and ownership
 
+[ADR0068](adr/0068-nonblocking-navigation-preparation.md) separates an actual empty definition
+from navigation inputs that still need preparation. Empty compiler answers do not trigger an
+original-workspace search. Cold definition/type-definition requests return unavailable/null while
+the existing project/group/scope owner prepares; a later request binds current inputs and queries
+again. Progress is observational and cannot replay an old navigation. The single semantic Worker
+and serial compiler ownership remain: isolating cold builds from hot queries is deferred for review.
+Implementation passed type checking, build, 136 focused public regressions and an actual API26/30K
+protocol smoke test. Full check:fast, daily deployment and continuous Zed UI acceptance remain open;
+see the [implementation evidence](reports/2026-12-13-nonblocking-navigation-implementation.md).
+
 The user-authorized [committed-input decision](adr/0064-committed-input-query-consistency.md)
 changes default synchronous interactive queries to read the Store's committed input version.
 Membership, overlay and resolver versions invalidate derived scope state; publication still checks
@@ -29,6 +39,17 @@ existing coalescer with independent cancellation. Initialization derives stable 
 an actually validated unchanged graph can lend its derived state to the Store's committed input.
 Immutable membership and guarded SDK snapshots share data, not semantic authority or READY.
 Strict-disk/verifier contracts remain; performance and real UI acceptance are recorded separately.
+
+[ADR0067](adr/0067-query-scope-preparation-and-module-qualification.md) separates project preparation settlement
+from actual query target/scope coverage. Passive admission reads the owner's observed Program/Host metadata;
+it does not synchronize the compiler to discover whether a scope is cold. Internal scope demand settles the
+business command and joins the existing project's bounded preparation owner before a single successor query.
+Original/current-document scope preparation (`prepareScope`, with a closed selector) and strict group preparation (`prepareDocument`) remain distinct;
+neither grants global READY or complete references. Per-unit dependency qualification preserves healthy modules,
+failed configuration candidates and unresolved edges. Namespace discovery retains failed-module source candidates;
+unknown shared global effects require an explicit refusal rather than an empty answer. Configuration delivery,
+input witnesses and Worker generations still revoke stale routing/preparation. This is an authorized Proposed
+implementation; final validation and real editor coverage are recorded separately.
 
 The 2026-10-29 [opt-in RSS budget decision](adr/0029-opt-in-rss-memory-budget.md)
 removes the default fixed RSS budget and its automatic pressure actions in the current candidate.

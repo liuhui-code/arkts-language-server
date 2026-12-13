@@ -30,12 +30,16 @@ export interface ProjectSourceSnapshot {
 }
 
 export interface ProjectFileAccessPort {
+  /** Original result-name provenance within a committed query; never a body freshness claim. */
+  captureResultSourceProof?(rootPath: string, filePath: string): (() => boolean) | undefined
   /** Cancellation only; no path normalization, lookup or IO. Optional for legacy adapters. */
   checkpoint?(): void
   /** Store-owned live text authority; independent of bounded raw delivery. */
   overlayFor?(filePath: string): { readonly content: string; readonly documentVersion?: number } | undefined
   /** Store-owned live overlay lifecycle only; no disk/configuration authority. */
   overlayState?(): { current(): boolean }
+  /** Original Store input generation, including same-text overlay transitions; no disk certification. */
+  inputVersion?(canonicalRootId: string): { current(): boolean } | undefined
   /** Optional native catalog reconciliation; absent ports retain the full scope. */
   refreshProjectMembership?(rootPath: string): { readonly catalogStamp: WorkspaceCatalogStamp }
   /** Original strong source generation; no refresh or rebasing on later disk inputs. */

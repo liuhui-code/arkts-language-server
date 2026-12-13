@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
+import { assertNavigationInputRefused } from "../support/navigation-rejection-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -36,10 +38,9 @@ test("L06 a true transient type-root lookup cannot certify absence and notified 
       NODE_OPTIONS: `--require=${JSON.stringify(preload)}` })
     const uri = fixture.uri("ZConsumer.ets"), source = fixture.sources["ZConsumer.ets"]
     session.openDocument({ uri, version: 1, text: source })
-    const result = await session.request("textDocument/definition", { textDocument: { uri },
+    const result = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(source, source.lastIndexOf("value") + 1) }, { timeoutMs: 20_000 })
-    assert.equal(result.error?.code, -32803, JSON.stringify(result))
-    assert.equal(result.result, undefined)
+    await assertNavigationInputRefused(session, result, uri, 1)
     assert.equal(fs.existsSync(path.join(fixture.directory, "node_modules")), false)
     const markers = fs.readdirSync(fixture.directory).filter(name => name.startsWith("presence-sibling-"))
       .map(name => JSON.parse(fs.readFileSync(path.join(fixture.directory, name), "utf8")))
@@ -80,9 +81,12 @@ test("L06 selected policy refreshes every interactive payload and current diagno
         end: positionAt(declaration.text, declaration.text.indexOf(symbol) + symbol.length),
       } })
       const ask = async (method, offset) => {
-        const result = await session.request(`textDocument/${method}`, {
+        const params = {
           textDocument: { uri }, position: positionAt(text, offset),
-        }, { timeoutMs: 20_000 })
+        }
+        const result = await (["definition", "typeDefinition"].includes(method)
+          ? preparedNavigation(session, `textDocument/${method}`, params, { timeoutMs: 20_000 })
+          : session.request(`textDocument/${method}`, params, { timeoutMs: 20_000 }))
         assert.equal(result.error, undefined, JSON.stringify(result.error))
         return result.result
       }

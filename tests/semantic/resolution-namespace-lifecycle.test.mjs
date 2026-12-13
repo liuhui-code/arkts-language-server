@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -16,7 +17,7 @@ test("moving a dependency back and deleting its probed directory restores exact 
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 10_000)
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: main })
-    const query = () => f.session.request("textDocument/definition", {
+    const query = () => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 27 } })
     const expected = name => [{ uri: f.uri(name), range: {
       start: { line: 1, character: 13 }, end: { line: 1, character: 19 } } }]
@@ -78,7 +79,7 @@ for (const membership of ["complete", "partial"]) for (const resident of ["0", "
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 10_000)
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: lazyMain })
-    const query = (line = 2) => f.session.request("textDocument/definition", {
+    const query = (line = 2) => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line, character: 10 } })
     const expected = line => [{ uri: f.uri("Target.ets"), range: {
       start: { line, character: target.indexOf("method") }, end: { line, character: target.indexOf("method") + 6 } } }]
@@ -110,7 +111,7 @@ for (const membership of ["complete", "partial"]) for (const resident of ["0", "
     }
   })
 
-test("a changed package manifest without watcher delivery reloads resolutions instead of certifying an old Program",
+test("an unnotified package manifest change refuses the old Program and preparation recovers exact resolutions",
   { timeout: 30_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: "4096" })
     const main = 'import { Target } from "named"\nexport const result = new Target()\n'
@@ -125,7 +126,7 @@ test("a changed package manifest without watcher delivery reloads resolutions in
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 10_000)
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: main })
-    const query = () => f.session.request("textDocument/definition", {
+    const query = () => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 27 } })
     const expected = name => [{ uri: f.uri(`${name}/Index.ets`), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 19 } } }]
@@ -133,10 +134,14 @@ test("a changed package manifest without watcher delivery reloads resolutions in
     assert.deepEqual((await query()).result, expected("one"))
     fs.writeFileSync(manifest, "{dependencies:{named:'file:./two'}}")
     assert.equal((await query()).error?.code, -32803, "an unchanged request cannot silently rebase unknown inputs")
+    const prepared = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+    assert.equal(prepared.error, undefined, JSON.stringify(prepared))
     const current = await query()
     assert.deepEqual(current.result, expected("two"), JSON.stringify(current))
     fs.writeFileSync(manifest, "{dependencies:{named:'file:./one'}}")
     assert.equal((await query()).error?.code, -32803)
+    const restored = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+    assert.equal(restored.error, undefined, JSON.stringify(restored))
     assert.deepEqual((await query()).result, expected("one"))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
   })
@@ -189,7 +194,7 @@ test("notified transient source creation does not strand relative-resolution pro
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: main })
     await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === f.uri("Main.ets") && m.params.version === 1, 10_000)
-    const query = () => f.session.request("textDocument/definition", {
+    const query = () => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 27 } })
     const expected = [{ uri: f.uri("directory/Target.ets"), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 19 } } }]
@@ -223,7 +228,7 @@ test("an atomic save in a nested relative dependency preserves same-session navi
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: main })
     await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === f.uri("Main.ets") && m.params.version === 1, 10_000)
-    const query = () => f.session.request("textDocument/definition", {
+    const query = () => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 27 } })
     const expected = [{ uri: f.uri("directory/Target.ets"), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 19 } } }]
@@ -261,7 +266,7 @@ for (const membership of ["complete", "partial"]) for (const mutation of ["save"
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text: main })
     await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === f.uri("Main.ets") && m.params.version === 1, 10_000)
-    const query = () => f.session.request("textDocument/definition", {
+    const query = () => preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 10 } })
     const expected = [{ uri: f.uri(targetFile), range: {
       start: { line: 0, character: target.indexOf("method") },

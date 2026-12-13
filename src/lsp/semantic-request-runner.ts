@@ -18,6 +18,7 @@ import type { CallHierarchySourceAuthority } from "./call-hierarchy-source-autho
 import { InFlightRequestCoalescer } from "./in-flight-request-coalescer.js"
 import { RequestFreshness, semanticRequestLane, type FreshRequest } from "./request-freshness.js"
 import { runDiskSourceRequest } from "./disk-source-request.js"
+import { NavigationPreparationPending } from "../semantic/navigation-preparation-pending.js"
 
 interface SemanticRequestRunnerDependencies {
   documents: TextDocuments<TextDocument>
@@ -159,6 +160,11 @@ export class SemanticRequestRunner {
       }
       if (freshRequest?.signal.aborted) {
         outcome = "superseded"
+        return request.fallback
+      }
+      if (error instanceof NavigationPreparationPending
+        && ["textDocument/definition", "textDocument/typeDefinition"].includes(request.method)) {
+        outcome = "preparing"
         return request.fallback
       }
       if (error instanceof Error && "code" in error && error.code === "content-modified") {

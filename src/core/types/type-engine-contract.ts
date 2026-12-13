@@ -101,7 +101,10 @@ export interface SemanticCompletionTraceContext {
 }
 
 export interface SemanticTypeQueryContext {
+  /** Metadata routing only; the actual SDK/compiler owner validates its loaded inputs. */
+  isLibrarySource?(filePath: string): boolean
   state: SemanticTypeEngineState
+  readonly operationScoped?: boolean
   prepareForQueries(): void
   completionRootSnapshot?(prefix: string): { readonly roots: readonly string[]; current(): boolean } | undefined
   complete(

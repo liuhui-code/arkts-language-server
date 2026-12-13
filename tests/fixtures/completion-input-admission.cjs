@@ -113,8 +113,9 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
         + 'if(globalThis.__queryInputScope)globalThis.__completionAdmissionCount("queryInputNormalizations");')
       source += `\n{
         globalThis.__completionAdmissionIsFinal = () => finalizing;
-        const tokenFor = SemanticDocumentStore.prototype.tokenFor;
-        SemanticDocumentStore.prototype.tokenFor = function(...args) {
+        const tokenFor = WorkspaceSourceAccess.prototype.tokenFor;
+        if (typeof tokenFor !== 'function') throw Error('actual source admission owner required');
+        WorkspaceSourceAccess.prototype.tokenFor = function(...args) {
           const previous = globalThis.__completionAdmissionTokenLookup;
           globalThis.__completionAdmissionTokenLookup = true;
           globalThis.__completionAdmissionCount('tokenAdmissionChecks');

@@ -1,3 +1,4 @@
+import { exactSourcePosition } from "./exact-source-position.js"
 import { arktsStructThisCompletionEntries } from "./typescript-struct-completion.js"
 import { touchReferenceSource } from "./reference-query-source.js"
 import { referenceInputFacts, canProveReferenceEnvironment } from "./reference-input-facts.js"
@@ -51,7 +52,7 @@ import { CooperativeWork } from "./cooperative-work.js"
 import { typescriptProgramStats, typescriptCacheStats, measureOfficialCompilerReadiness } from "./typescript-program-stats.js"
 import { sdkReadinessCoverage } from "./sdk-readiness-coverage.js"
 import { admitCompilerProgramObservation, compilerSyntaxProfile } from "./observe-compiler-program.js"
-import { OfficialReadinessState, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessMode, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
+import { OfficialReadinessState, invalidateReadinessOwner, withLoadedReadinessMembership, queryOfficialReadiness, type ReadinessMode, type ReadinessTrace, type ReadinessSourceVisitor } from "./typescript-semantic-readiness.js"
 import type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 export type { TypeScriptLanguageServiceEngineOptions, TypeScriptSdkAmbientProfile } from "./typescript-engine-options.js"
 import { TypeScriptContentVersions } from "./typescript-content-versions.js"
@@ -283,7 +284,7 @@ export class TypeScriptLanguageServiceEngine {
     const protectedPaths = new Set<string>()
     this.removeProjectFiles(workspace.removedPaths)
     this.updateProjectMembership(workspace)
-    this.updateSemanticRootPaths(workspace.semanticRootPaths)
+    this.updateSemanticRootPaths(preparedScopeRoots(this, workspace.semanticRootPaths, (workspace as ScopedWorkspace)[OPERATION_SCOPE]?.fallbackRoots))
     this.updateProjectContent(workspace)
     this.scriptAdmission.begin(this.scripts.size, this.generation)
     for (const document of workspace.documents) {
@@ -328,7 +329,7 @@ export class TypeScriptLanguageServiceEngine {
   measureCompilerReadiness() { return measureOfficialCompilerReadiness(this.service) }
   hasCompleteSdkCoverage() { return sdkReadinessCoverage(this.sdkSelection, this.sdkAmbientProfile, this.sdkDeclarationPaths) }
   projectSyntaxProfile(includeNativePackages = false) { return compilerSyntaxProfile(this.options, includeNativePackages ? this.service.getProgram() : undefined, this.rootPath, this.sdkSelection, this.packageResolver, () => this.configurationWitness?.captureConfigurationBeforeSourceReset(() => this.checkpoint?.(), () => false)) }
-  hasReadinessRefreshIntent(onlyStale = false): boolean { return this.readiness.hasRefreshIntent(this.generation, onlyStale) }
+  hasReadinessRefreshIntent(onlyStale = false, requireGlobalObservation = false): boolean { return this.readiness.hasRefreshIntent(this.generation, onlyStale, requireGlobalObservation) }
   hasPreparedCompilerState(): boolean { return this.readiness.hasPreparedProgram || this.residentReferencesState?.hasObservedProgram === true }
   restoreReadinessRefreshIntent(): void { this.readiness.restoreQueryRefresh() }
 
@@ -337,12 +338,14 @@ export class TypeScriptLanguageServiceEngine {
       roots: this.hostRoots.metadataNames(), service: this.service, compilerOptions: this.options,
       sdk: this.sdkSelection, sdkRoots: this.sdkDeclarationPaths, sdkAmbientProfile: this.sdkAmbientProfile,
       witness: this.configurationWitness, resolver: this.packageResolver, readSourceFile: this.readSourceFile,
-      cancellation: this.host.getCancellationToken?.(), residentProofOwner: this.residentProofOwner, trace },
+      cancellation: this.host.getCancellationToken?.(), residentProofOwner: this.residentProofOwner, inputVersion: this.projectFileAccess?.inputVersion?.(workspace.canonicalRootId), trace },
       { status: this.projectMembershipStatus, revision: this.projectMembershipRevision, paths: this.projectMembershipPaths }, mode, sourceNamespace)
   }
 
   programFileStats() { return typescriptProgramStats(this.service.getProgram(), this.rootPath, this.sdkRoot, this.sdkSelection.components) }
-
+  requiresCompleteScope(): boolean { return this.hostRoots.requiresCompleteScope() }
+  coversOriginalScope(target: string): boolean { return this.hostRoots.coversOriginalScope(target) }
+  coversPreparedScope(target: string, projectedUpdate = false): boolean { return this.hostRoots.coversCurrentRoots(target, projectedUpdate) }
   compilerInputPaths(): ReadonlySet<string> | undefined { return this.compilerInputs.knownPaths() }
   private readonly observeCompilerProgram = (program: ts.Program | undefined): void => admitCompilerProgramObservation(program, this.hostRoots, this.host.getProjectVersion!())
   private readonly invalidateCompilerOwner = (): void => {
@@ -1343,10 +1346,7 @@ export class TypeScriptLanguageServiceEngine {
       lookup => this.definitionCandidates(position, lookup, new CooperativeWork(this.checkpoint)))
   }
 
-  invalidateResidentReferences(): void {
-    this.readiness.clear()
-    this.residentReferencesState?.invalidate()
-  }
+  invalidateResidentReferences(): void { invalidateReadinessOwner(this.readiness, this.residentReferencesState) }
 
   private queryReferences(
     position: SemanticDocumentPosition, includeDeclaration: boolean, captureSearchScope: boolean, expectedProgram?: ts.Program,
@@ -2765,18 +2765,5 @@ function leftmostCallIdentifier(expression: ts.Expression): ts.Identifier | unde
     return undefined
   }
 }
-
-function exactSourcePosition(
-  script: ScriptRecord,
-  generatedOffset: number,
-): number | undefined {
-  if (
-    !Number.isSafeInteger(generatedOffset)
-    || generatedOffset < 0
-    || generatedOffset > script.content.length
-  ) return undefined
-  const sourceOffset = script.virtualDocument.toSourceOffset(generatedOffset)
-  return script.virtualDocument.toGeneratedOffset(sourceOffset) === generatedOffset
-    ? sourceOffset
-    : undefined
-}
+import { preparedScopeRoots } from "./prepared-scope-residency.js"
+import { OPERATION_SCOPE, type ScopedWorkspace } from "./operation-scope-execution.js"

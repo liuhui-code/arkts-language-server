@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
+import { assertNavigationInputRefused } from "../support/navigation-rejection-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -41,7 +43,7 @@ test("partial membership prewarms SDK without making unrelated initialization so
       "SDK syntax must be ready even when the project catalog exceeds its bound")
     assert.ok(observations().some(row => row.kind === "parse" && /^lib\..*\.d\.ts$/.test(path.basename(row.value))))
     const query = { textDocument: { uri: uri("Main.ets") }, position: { line: 1, character: 23 } }
-    const definition = await session.request("textDocument/definition", query, { timeoutMs: 10_000 })
+    const definition = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 10_000 })
     assert.deepEqual(definition.result, [{ uri: uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }], JSON.stringify(definition))
     const roots = observations().filter(row => row.kind === "roots")
@@ -49,7 +51,7 @@ test("partial membership prewarms SDK without making unrelated initialization so
     assert.ok(roots.every(row => !row.value.some(file => /AAAUnrelatedBarrel|Unrelated\.ts|Unused\d+\.ts/.test(file))),
       "an initialization anchor and unrelated resident documents never become interactive roots")
     assert.equal(observations().filter(row => row.kind === "parse" && row.value === api).length, 1)
-    const repeated = await session.request("textDocument/definition", query)
+    const repeated = await preparedNavigation(session, "textDocument/definition", query)
     assert.deepEqual(repeated.result, definition.result)
     assert.equal(observations().filter(row => row.kind === "roots").length, roots.length,
       "same-input queries retain the prepared Program")
@@ -59,7 +61,7 @@ test("partial membership prewarms SDK without making unrelated initialization so
     assert.equal(references.error?.message, "References require a complete workspace snapshot")
     const rename = await session.request("textDocument/rename", { ...query, newName: "currentQueried" })
     assert.equal(rename.error?.code, -32803, "an incomplete catalog cannot publish a partial edit")
-    const afterGlobal = await session.request("textDocument/definition", query)
+    const afterGlobal = await preparedNavigation(session, "textDocument/definition", query)
     assert.deepEqual(afterGlobal.result, definition.result)
     assert.ok(observations().filter(row => row.kind === "roots").every(row =>
       !row.value.some(file => /AAAUnrelatedBarrel|Unrelated\.ts|Unused\d+\.ts/.test(file))),
@@ -67,7 +69,7 @@ test("partial membership prewarms SDK without making unrelated initialization so
     assert.equal(observations().filter(row => row.kind === "noise-read").length, 0,
       "rejected global operations must preserve the same bounded source-delivery policy")
     session.openDocument({ uri: uri("Main.ets"), version: 1, text: fixture.sources["Main.ets"] })
-    assert.deepEqual((await session.request("textDocument/definition", query)).result, definition.result)
+    assert.deepEqual((await preparedNavigation(session, "textDocument/definition", query)).result, definition.result)
     const dependencyParses = () => observations().filter(row => row.kind === "parse"
       && row.value === path.join(workspace, "Unopened.ets")).length
     const beforeRejectedRename = dependencyParses()
@@ -75,19 +77,19 @@ test("partial membership prewarms SDK without making unrelated initialization so
     assert.deepEqual(openReferences.error, { code: -32803, message: "References require a complete workspace snapshot" })
     const rejectedOpenRename = await session.request("textDocument/rename", { ...query, newName: "currentQueried" })
     assert.equal(rejectedOpenRename.error?.code, -32803)
-    assert.deepEqual((await session.request("textDocument/definition", query)).result, definition.result)
+    assert.deepEqual((await preparedNavigation(session, "textDocument/definition", query)).result, definition.result)
     assert.equal(dependencyParses(), beforeRejectedRename,
       "a rejected global query must not reset the unchanged local dependency AST")
     session.changeDocument({ uri: uri("Main.ets"), version: 2,
       text: fixture.sources["Main.ets"] + "\n// local overlay edit after rejected rename\n" })
-    assert.deepEqual((await session.request("textDocument/definition", query)).result, definition.result)
+    assert.deepEqual((await preparedNavigation(session, "textDocument/definition", query)).result, definition.result)
     assert.equal(dependencyParses(), beforeRejectedRename,
       "a contiguous local overlay edit must retain unchanged dependency syntax")
     fs.writeFileSync(path.join(workspace, "Unopened.ets"),
       "// real disk change must still invalidate its previous source identity\n" + fixture.sources["Unopened.ets"])
     const retryAfterDiskChange = await session.request("textDocument/rename", { ...query, newName: "currentQueried" })
     assert.equal(retryAfterDiskChange.error?.code, -32803)
-    const current = await session.request("textDocument/definition", query)
+    const current = await preparedNavigation(session, "textDocument/definition", query)
     assert.deepEqual(current.result, [{ ...definition.result[0], range: {
       start: { line: 1, character: 16 }, end: { line: 1, character: 28 } } }],
     "membership retry must observe real disk changes and never reuse the old location")
@@ -127,7 +129,7 @@ for (const sdkTarget of ["unverified", "compatible"]) {
         "known SDK refusal must not first warm every unrelated project AST")
       assert.equal(parsed().filter(file => file === api).length, 1, "unused shared SDK syntax is still prepared once")
       assert.ok(parsed().some(file => /^lib\..*\.d\.ts$/.test(path.basename(file))), "standard-library preparation remains")
-      const result = await f.session.request("textDocument/definition", {
+      const result = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: { line: 1, character: 25 } })
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Unopened.ets`), range: {
@@ -161,7 +163,7 @@ for (const profile of [undefined, "current"]) {
       assert.equal(prepared.params.report.semanticState, "partial", JSON.stringify(prepared.params))
       assert.equal(prepared.params.report.sourceNamespace.sources, 100)
       for (const [symbol, target, content] of [["GlobalThing", "Global.ets", global], ["augment", "Augment.ets", augmentation]]) {
-        const result = await f.session.request("textDocument/definition", {
+        const result = await preparedNavigation(f.session, "textDocument/definition", {
           textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.lastIndexOf(symbol) + 1) })
         assert.equal(result.error, undefined, JSON.stringify(result))
         const start = content.indexOf(symbol)
@@ -186,7 +188,7 @@ for (const notify of [false, true]) {
       await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
       await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
       const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("Box") + 1) }
-      assert.equal((await f.session.request("textDocument/definition", params)).error, undefined)
+      assert.equal((await preparedNavigation(f.session, "textDocument/definition", params)).error, undefined)
       fs.writeFileSync(path.join(sourceRoot, "Unused0.ts"), "class AddedGlobal {}\n")
       if (notify) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: f.uri(`${folder}/Unused0.ts`), type: 2 }] } })
@@ -194,7 +196,7 @@ for (const notify of [false, true]) {
       if (first.error) assert.equal(first.error.code, -32803, JSON.stringify(first))
       const text = main + "export const fresh = new AddedGlobal()\n"
       f.session.openDocument({ uri: f.uri(`${folder}/Main.ets`), version: 1, text })
-      const current = await f.session.request("textDocument/definition", {
+      const current = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: params.textDocument, position: positionAt(text, text.lastIndexOf("AddedGlobal") + 1) })
       assert.equal(current.error, undefined, JSON.stringify(current))
       assert.deepEqual(current.result, [{ uri: f.uri(`${folder}/Unused0.ts`), range: {
@@ -218,11 +220,10 @@ test("a negative global-role proof changed inside the actual compiler query reje
     fs.writeFileSync(path.join(f.directory, "operation-scope-mutation.json"), JSON.stringify({
       file: `${folder}/ZZNegative.ts`, text: "class AddedGlobal {}\n" }))
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("Box") + 1) }
-    const raced = await f.session.request("textDocument/definition", params)
+    const raced = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.ok(fs.existsSync(path.join(f.directory, "operation-scope-mutation.json.fired")), "the mutation must occur inside createProgram")
-    assert.equal(raced.error?.code, -32803, JSON.stringify(raced))
-    assert.equal(raced.result, undefined, "a changed excluded-source role cannot be published using the old scope")
-    const recovered = await f.session.request("textDocument/definition", params)
+    await assertNavigationInputRefused(f.session, raced, params.textDocument.uri, 0)
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: f.uri(`${folder}/Box.ets`), range: {
       start: { line: 0, character: 13 }, end: { line: 0, character: 16 } } },
@@ -248,7 +249,7 @@ test("SDK-partial scopes preserve the compiler's canonical owner for duplicate n
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     for (const [name, owner] of [["c", "a"], ["b", "b"], ["c", "a"]]) {
-      const result = await f.session.request("textDocument/definition", {
+      const result = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri: f.uri(`${folder}/${name}/Main.ets`) }, position: { line: 1, character: 30 } })
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: pathToFileURL(fs.realpathSync.native(path.join(sourceRoot,
@@ -258,7 +259,7 @@ test("SDK-partial scopes preserve the compiler's canonical owner for duplicate n
     for (const name of ["a", "b", "c"]) fs.writeFileSync(path.join(sourceRoot, name, "Main.ets"), "export {}\n")
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
       changes: ["a", "b", "c"].map(name => ({ uri: f.uri(`${folder}/${name}/Main.ets`), type: 2 })) } })
-    const local = await f.session.request("textDocument/definition", {
+    const local = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: { line: 1, character: 29 } })
     assert.equal(local.error, undefined, JSON.stringify(local))
     assert.deepEqual(local.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -331,9 +332,9 @@ test("SDK-partial scope preserves transitive global augmentation introduced by a
     fs.writeFileSync(path.join(sourceRoot, "Main.ets"), text)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
-    const typed = await f.session.request("textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf("ExternalThing") + 1) })
+    const typed = await preparedNavigation(f.session, "textDocument/typeDefinition", { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf("ExternalThing") + 1) })
     assert.ok(typed.result?.some(target => fs.realpathSync.native(fileURLToPath(target.uri)) === fs.realpathSync.native(external)), JSON.stringify(typed))
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(text, text.indexOf("ExternalThing") + 1) })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
@@ -354,7 +355,7 @@ test("SDK-partial scope uses unsaved overlay-only global declarations",
     f.session.openDocument({ uri: f.uri(name), version: 1, text: declaration })
     const text = main + "\nexport const unsaved = new UnsavedGlobal()\n"
     f.session.openDocument({ uri: f.uri(`${folder}/Main.ets`), version: 1, text })
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(text, text.indexOf("UnsavedGlobal") + 1) })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
@@ -378,7 +379,7 @@ test("SDK-partial paced opens preserve an older authoritative global overlay bey
       // Real foreground round trips drain mutation acknowledgements; this case
       // tests retained text authority, not the separate 32-record recovery cap.
       if (i % 16 === 15) {
-        const barrier = await f.session.request("textDocument/definition", {
+        const barrier = await f.session.request("textDocument/hover", {
           textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
         assert.equal(barrier.error, undefined, JSON.stringify(barrier))
       }
@@ -387,8 +388,8 @@ test("SDK-partial paced opens preserve an older authoritative global overlay bey
     f.session.openDocument({ uri: f.uri(`${folder}/Main.ets`), version: 1, text })
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(text, text.indexOf("OverlayGlobal") + 1) }
-    let definition = await f.session.request("textDocument/definition", params)
-    if (definition.error?.code === -32803) definition = await f.session.request("textDocument/definition", params)
+    let definition = await preparedNavigation(f.session, "textDocument/definition", params)
+    if (definition.error?.code === -32803) definition = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(definition.error, undefined, JSON.stringify(definition))
     assert.deepEqual(definition.result, [{ uri: f.uri(`${folder}/Unused0.ts`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 19 } } }])
@@ -406,11 +407,11 @@ test("SDK-partial operation scopes are reconstructed after a fatal Worker replac
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/definition", params)
+    const first = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     fs.writeFileSync(path.join(f.directory, "unresponsive-fault.json"), JSON.stringify({ stage: "exit", remaining: 1 }))
     await waitForEvent(path.join(f.directory, "logs"), e => e.event === "semantic.worker.recovery.complete")
-    const recovered = await f.session.request("textDocument/definition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.deepEqual(recovered.result, first.result, JSON.stringify(recovered))
     assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").at(-1).programProjectFiles, 4,
       "replacement must rebuild scope metadata before the first actual query, not silently build all100 project files")
@@ -425,13 +426,13 @@ test("SDK-partial scope recovers after a watched module manifest change without 
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/definition", params)
+    const first = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     fs.writeFileSync(path.join(f.workspace, "app/oh-package.json5"), "{name:'app',version:'1.0.1'}")
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: {
       changes: [{ uri: f.uri("app/oh-package.json5"), type: 2 }] } })
-    let current = await f.session.request("textDocument/definition", params)
-    if (current.error?.code === -32803) current = await f.session.request("textDocument/definition", params)
+    let current = await preparedNavigation(f.session, "textDocument/definition", params)
+    if (current.error?.code === -32803) current = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(current.error, undefined, JSON.stringify(current))
     assert.deepEqual(current.result, first.result)
     assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").at(-1).programProjectFiles, 4)
@@ -457,12 +458,12 @@ for (const notify of [true, false]) test(`automatic ambient type packages alone 
     fs.writeFileSync(path.join(sourceRoot, "Main.ets"), text)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
-    const result = await f.session.request("textDocument/definition", {
+    const result = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
       start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
-    const ambient = await f.session.request("textDocument/definition", {
+    const ambient = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf("AmbientOnly") + 1) })
     assert.equal(ambient.error, undefined, JSON.stringify(ambient))
     assert.equal(fs.realpathSync.native(fileURLToPath(ambient.result[0].uri)), fs.realpathSync.native(path.join(dir, "index.d.ts")))
@@ -474,15 +475,15 @@ for (const notify of [true, false]) test(`automatic ambient type packages alone 
       fs.writeFileSync(path.join(sourceRoot, "Unused0.ts"), body)
       if (notify) f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: f.uri(`${folder}/Unused0.ts`), type: 2 }] } })
-      let changed = await f.session.request("textDocument/definition", params)
-      if (changed.error?.code === -32803) changed = await f.session.request("textDocument/definition", params)
+      let changed = await preparedNavigation(f.session, "textDocument/definition", params)
+      if (changed.error?.code === -32803) changed = await preparedNavigation(f.session, "textDocument/definition", params)
       assert.equal(changed.error, undefined, JSON.stringify(changed))
       assert.deepEqual(changed.result, result.result)
       const trace = f.events().filter(e => e.event === "semantic.definition.complete").at(-1)
       assert.equal(trace.programSourceFiles, expected === 101 ? 155 : 58,
         "native package source remains included even when its physical URI is outside the lexical project prefix")
       if (body.includes("NativeOnly")) {
-        const native = await f.session.request("textDocument/definition", { textDocument: { uri: f.uri(`${folder}/Unused0.ts`) },
+        const native = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri: f.uri(`${folder}/Unused0.ts`) },
           position: positionAt(body, body.lastIndexOf("NativeOnly") + 1) })
         assert.equal(native.error, undefined, JSON.stringify(native))
         assert.equal(fs.realpathSync.native(fileURLToPath(native.result[0].uri)), fs.realpathSync.native(path.join(nativeDir, "index.d.ts")))

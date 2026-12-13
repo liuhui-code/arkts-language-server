@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 test("a finite cancelled synchronization keeps its recent grace through terminal delivery and serves the reopened document",
   { timeout: 30_000 }, async t => {
@@ -25,7 +26,7 @@ test("a finite cancelled synchronization keeps its recent grace through terminal
       params: { textDocument: { uri: f.uri("Main.ets") } } })
     f.session.documentVersions.delete(f.uri("Main.ets"))
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 0, text })
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 23 } }, { timeoutMs: 12_000 })
     assert.deepEqual(definition.result, [{ uri: f.uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }], JSON.stringify(definition))
@@ -70,7 +71,7 @@ test("a produced but undelivered cancelled terminal still reaches the original c
     assert.ok(stopped.cancellationQuietMs >= 1000)
     fs.rmSync(path.join(f.directory, "arm-progressing-sync"))
     fs.rmSync(path.join(f.directory, "drop-handoff-terminal"))
-    const recovered = await f.session.request("textDocument/definition", params)
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.deepEqual(recovered.result, [{ uri: f.uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }], JSON.stringify(recovered))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)

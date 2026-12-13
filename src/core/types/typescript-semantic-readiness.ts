@@ -43,6 +43,7 @@ interface ReadinessPreparation {
   readonly readSourceFile: (filePath: string) => string | null
   readonly cancellation: ts.HostCancellationToken | undefined
   readonly residentProofOwner?: object
+  readonly inputVersion?: { current(): boolean }
   readonly trace?: ReadinessTrace
   readonly onProgramPrepared?: () => void
 }
@@ -59,6 +60,7 @@ export class OfficialReadinessState {
   private queryRefreshEnabled = false
   private programPrepared = false
   private queryProof: TypeScriptResidentReferenceState | undefined
+  private inputVersion: { current(): boolean } | undefined
 
   constructor(private readonly onPreparedProof?: (proof: TypeScriptResidentReferenceState | undefined) => void) {}
 
@@ -70,9 +72,10 @@ export class OfficialReadinessState {
   }
 
   /** Matching Host generations do not restore a rejected Program observation. */
-  hasRefreshIntent(generation: number, onlyStale = false): boolean {
+  hasRefreshIntent(generation: number, onlyStale = false, requireGlobalObservation = false): boolean {
     return this.queryRefreshEnabled && (!onlyStale || this.preparedGeneration !== generation
-      || !this.queryProof?.hasObservedProgram)
+      || !this.queryProof?.hasObservedProgram
+      || requireGlobalObservation && (!this.observation || !("proof" in this.observation) || !this.inputVersion?.current()))
   }
 
   /** Transfers intent only; replacement owners still have no prepared observation. */
@@ -83,6 +86,7 @@ export class OfficialReadinessState {
     this.queryRefreshEnabled = false
     this.programPrepared = false
     this.queryProof = undefined
+    this.inputVersion = undefined
     this.onPreparedProof?.(undefined)
   }
 
@@ -94,6 +98,7 @@ export class OfficialReadinessState {
     this.queryRefreshEnabled = "proof" in this.observation
     if ("proof" in this.observation) {
       this.queryProof = this.observation.proof
+      this.inputVersion = input.inputVersion
       this.onPreparedProof?.(this.observation.proof)
     }
     return "proof" in this.observation ? this.observation.report : this.observation
@@ -178,6 +183,13 @@ export class OfficialReadinessState {
     this.onPreparedProof?.(proof)
     return report
   }
+}
+
+/** Retire both observations owned by one compiler context, never either in isolation. */
+export function invalidateReadinessOwner(state: Pick<OfficialReadinessState, "clear">,
+  resident?: Pick<TypeScriptResidentReferenceState, "invalidate">): void {
+  state.clear()
+  resident?.invalidate()
 }
 
 /** Normalize the owner's loaded scope in one place; optional source borrowing

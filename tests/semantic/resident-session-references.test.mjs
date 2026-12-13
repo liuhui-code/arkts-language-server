@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
@@ -259,7 +260,7 @@ test("automatic Worker retirement keeps indexed fallback exact after a promoted 
     const session = await startSession(t, fixture, {
       ARKTS_L03_PRESSURE_WORKER_RECYCLE: "1", ARKTS_MEMORY_BUDGET_MB: "64",
     })
-    await warmAndPromote(session, fixture)
+    await warmAndPromote(session, fixture, false)
     await waitForEvent(fixture, event => event.event === "semantic.worker.pressure-recycle.complete")
     await assertReferences(session, fixture, fixture.sources["Use.ets"])
     const source = `// recovered 😀\n${fixture.sources["Use.ets"]}`
@@ -387,10 +388,12 @@ async function startSession(t, fixture, env = {}) {
   t.after(() => session.close().catch(() => {}))
   await session.initialize({ timeoutMs: 10_000,
     initializationOptions: { sdk: { path: fixture.sdk } } })
+  await session.transport.notification("arkts/semanticPreparation",
+    message => message.params.phase === "complete", 20_000)
   return session
 }
 
-async function warmAndPromote(session, fixture) {
+async function warmAndPromote(session, fixture, navigation = true) {
   for (const name of ["Target.ets", "Warm.ets"]) {
     session.openDocument({ uri: fixture.uri(name), version: 1, text: fixture.sources[name] })
     assert.deepEqual((await diagnostic(session, fixture.uri(name), 1)).params.diagnostics, [])
@@ -403,15 +406,15 @@ async function warmAndPromote(session, fixture) {
   assert.equal(implementation.error, undefined, JSON.stringify(implementation.error))
   assert.deepEqual(implementation.result, [location(fixture, "Warm.ets", warm,
     warm.indexOf("WarmImplementation"), "WarmImplementation")])
-  await warmDefinition(session, fixture, "Warm.ets")
+  if (navigation) await warmDefinition(session, fixture, "Warm.ets")
   session.openDocument({ uri: fixture.uri("Use.ets"), version: 1, text: fixture.sources["Use.ets"] })
   assert.deepEqual((await diagnostic(session, fixture.uri("Use.ets"), 1)).params.diagnostics, [])
-  await warmDefinition(session, fixture, "Use.ets")
+  if (navigation) await warmDefinition(session, fixture, "Use.ets")
 }
 
 async function warmDefinition(session, fixture, name) {
   const source = fixture.sources[name]
-  const response = await session.request("textDocument/definition", {
+  const response = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri: fixture.uri(name) },
     position: positionAt(source, source.lastIndexOf("WarmImplementation") + 1),
   }, { timeoutMs: 20_000 })

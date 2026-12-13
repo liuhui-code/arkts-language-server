@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -9,7 +10,7 @@ test("a direct definition after the first preparation fails shares a real prepar
     const f = coldPreparationFixture(t)
     await f.failedInitialization()
     f.hold()
-    const response = await f.session.request("textDocument/definition", f.definition(), { timeoutMs: 8000 })
+    const response = await preparedNavigation(f.session, "textDocument/definition", f.definition(), { timeoutMs: 8000 })
     assert.deepEqual(response.result, [{ uri: f.uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 },
     } }], JSON.stringify(response))
@@ -39,18 +40,18 @@ test("direct completion and details after first preparation failure use current 
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)
   })
 
-test("cancelling every business waiter preserves project preparation for a later query and drains on session close",
+test("cancelling every completion waiter preserves project preparation for a later navigation and drains on close",
   { timeout: 20_000 }, async t => {
     const f = coldPreparationFixture(t)
     await f.failedInitialization()
     f.hold()
     const ids = [f.session.nextRequestId++, f.session.nextRequestId++]
     for (const id of ids) f.session.transport.send({ jsonrpc: "2.0", id,
-      method: "textDocument/definition", params: f.definition() })
+      method: "textDocument/completion", params: f.definition() })
     await until(f.entered, "shared Program")
     for (const id of ids) f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
     for (const id of ids) assert.equal((await f.session.transport.response(id, 2000)).error?.code, -32800)
-    const response = await f.session.request("textDocument/definition", f.definition(), { timeoutMs: 8000 })
+    const response = await preparedNavigation(f.session, "textDocument/definition", f.definition(), { timeoutMs: 8000 })
     assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"))
     assert.equal(f.events().filter(e => e.event === "semantic.preparation.started").length, 2)
     for (const id of ids) assert.equal(f.session.transport.transcriptEntries.filter(({ entry }) =>
@@ -67,7 +68,7 @@ test("a diagnosis deferred after failed initialization resumes with current inpu
       m => m.params.message.includes("Project semantic preparation requires explicit demand"), 4000)
     assert.equal(f.events().filter(e => e.event === "semantic.preparation.started").length, 1,
       "background demand cannot initiate a second preparation")
-    assert.equal((await f.session.request("textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
+    assert.equal((await preparedNavigation(f.session, "textDocument/definition", f.definition())).result?.[0]?.uri, f.uri("Unopened.ets"))
     const diagnosis = await f.session.transport.notification("textDocument/publishDiagnostics",
       m => m.params.uri === uri && m.params.version === 1, 4000)
     assert.ok(diagnosis.params.diagnostics.some(d => d.code === 2304 && d.message.includes("missingWhilePreparing")))
@@ -84,7 +85,7 @@ test("explicit preparation and direct definition share one owner while the expli
     f.session.transport.send({ jsonrpc: "2.0", id, method: "arkts/semanticReadiness",
       params: { rootUri: f.rootUri, prepare: true } })
     await until(f.entered, "explicit preparation Program")
-    const definition = f.session.request("textDocument/definition", f.definition(), { timeoutMs: 8000 })
+    const definition = preparedNavigation(f.session, "textDocument/definition", f.definition(), { timeoutMs: 8000 })
     f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
     assert.equal((await f.session.transport.response(id, 2000)).error?.code, -32800)
     assert.equal((await definition).result?.[0]?.uri, f.uri("Unopened.ets"))
@@ -107,7 +108,7 @@ test("SDK-partial preparation survives replacement without requiring global READ
     f.fault("exit")
     await until(() => f.events().some(e => e.event === "semantic.worker.recovery.complete"), "SDK-partial recovery")
     for (let i = 0; i < 2; i++) {
-      const response = await f.session.request("textDocument/definition", f.definition())
+      const response = await preparedNavigation(f.session, "textDocument/definition", f.definition())
       assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))
     }
     assert.equal(f.events().filter(e => e.event === "semantic.preparation.started").length, 2)
@@ -136,7 +137,7 @@ test("a failed later preparation revokes its older successful receipt without re
     assert.ok((await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })).error)
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
     f.hold()
-    const response = await f.session.request("textDocument/definition", f.definition(), { timeoutMs: 7000 })
+    const response = await preparedNavigation(f.session, "textDocument/definition", f.definition(), { timeoutMs: 7000 })
     assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))
     assert.equal(f.events().filter(e => e.event === "semantic.preparation.started").length, 3)
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)

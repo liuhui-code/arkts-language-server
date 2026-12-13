@@ -30,7 +30,7 @@ export function completionFeatureEvidence({ enabledFeature, capability, evidence
         "completion-resolve.protocol.cancellation",
       )],
       bundle: [evidence(
-        "tests/semantic/semantic-characterization.test.mjs",
+        "tests/semantic/completion-autoimport-characterization.test.mjs",
         "resolves and applies an unopened class auto-import through the production server",
         "completion-resolve.bundle.auto-import",
       )],

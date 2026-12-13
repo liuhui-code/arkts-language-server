@@ -17,14 +17,17 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 test("classifies every executable test entry exactly once in an explicit layer", () => {
   const audit = validateTestLayerManifest({ root: projectRoot, manifest: TEST_LAYER_MANIFEST })
 
-  assert.equal(audit.entryCount, 412)
+  assert.equal(audit.entryCount, 424)
+  assert.equal(audit.assignments["tests/semantic/project-sdk-resolution.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/semantic/installed-package-resolution.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/semantic/arkui-resource-provider.test.mjs"], "bundle-e2e")
   for (const name of ["auxiliary-preparation-admission", "first-navigation-derivation"])
     assert.equal(audit.assignments[`tests/semantic/${name}.test.mjs`], "protocol")
   assert.equal(audit.assignments["tests/loaded-fact-entry-snapshots.test.mjs"], "unit-contract")
   for (const name of ["foreground-diagnostic-yield", "navigation-loaded-fact-snapshots",
     "navigation-final-configuration-handoff", "synchronous-remaining-preparation", "completion-input-admission",
     "completion-retained-snapshot", "completion-full-sdk-scope", "completion-required-source-failure",
-    "cold-worker-preparation", "cold-worker-default-budget", "prepare-execution-deadline", "committed-input-query", "first-group-derivation", "open-group-preparation"]) {
+    "cold-worker-preparation", "cold-worker-default-budget", "prepare-execution-deadline", "committed-input-query", "first-group-derivation", "open-group-preparation", "module-qualification", "original-scope-preparation", "background-scope-handoff"]) {
     assert.equal(audit.assignments[`tests/semantic/${name}.test.mjs`], "bundle-e2e")
   }
   assert.equal(audit.assignments["tests/semantic/references-source-input-qualification.test.mjs"], "bundle-e2e")
@@ -33,6 +36,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   assert.equal(audit.assignments["tests/watched-source-batching.test.mjs"], "unit-contract")
   assert.equal(audit.assignments["tests/semantic/references-verifier-ownership.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-verifier-faults.test.mjs"], "bundle-e2e")
+  assert.equal(audit.assignments["tests/semantic/references-cancellation-drain.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/references-lexical-probe-lifetime.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/resident-reference-preparation.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/final-source-observation.test.mjs"], "unit-contract")
@@ -397,7 +401,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   assert.deepEqual(audit.layerCounts, {
     "unit-contract": 164,
     protocol: 17,
-    "bundle-e2e": 223,
+    "bundle-e2e": 235,
     "artifact-e2e": 4,
     "sealed-artifact-e2e": 1,
     large: 1,

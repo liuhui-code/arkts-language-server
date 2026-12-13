@@ -1,10 +1,18 @@
 import type { SemanticReadinessReport } from "../../contracts/semantic-readiness.js"
 
 let activePreparations = 0
+let deferredSdkExports = 0
 const checkpoints = new Set<() => void>()
 
 /** Isolate-local scope; observations still report real memory during initialization. */
 export function initialPreparationActive(): boolean { return activePreparations > 0 }
+/** Empty group Hosts reuse the initialized SDK domain without duplicating its
+ * auto-import Program. Memory exemption and cancellation remain unchanged. */
+export function initialSdkExportPreparationActive(): boolean { return initialPreparationActive() && deferredSdkExports === 0 }
+export function withDeferredInitialSdkExports<T>(run: () => T): T {
+  deferredSdkExports++
+  try { return run() } finally { deferredSdkExports-- }
+}
 export function initialPreparationCheckpoint(): void { for (const check of checkpoints) check() }
 
 export class InitialProjectPreparation {

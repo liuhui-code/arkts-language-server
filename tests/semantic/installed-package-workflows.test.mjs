@@ -5,6 +5,7 @@ import test from "node:test"
 import { pathToFileURL } from "node:url"
 
 import { LspSession } from "../support/lsp-session.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
 import { materializeConformanceWorkspace } from "../support/materialize-conformance-workspace.mjs"
 
@@ -55,7 +56,7 @@ test("the module's installed package takes precedence over another root installa
     await fs.writeFile(path.join(outer, "oh-package.json5"), "{ types: 'Wrong.d.ets' }")
     await fs.writeFile(path.join(outer, "Wrong.d.ets"), "export declare class Widget { read(): string }\n")
   })
-  const response = await fixture.session.request("textDocument/definition", {
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", {
     textDocument: { uri: fixture.uri }, position: { line: 1, character: 19 },
   })
   assert.equal(response.error, undefined)

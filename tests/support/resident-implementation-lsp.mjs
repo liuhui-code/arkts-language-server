@@ -7,10 +7,11 @@ import { pathToFileURL } from "node:url"
 import { LspSession } from "./lsp-session.mjs"
 import { projectRoot } from "./lsp-process.mjs"
 import { completeLogEvents } from "./complete-log-events.mjs"
+import { createTestResourceScope } from "./test-resource-scope.mjs"
 
 export function createFixture(t, { manyImplementations = 0, fillerCount = 270 } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-resident-implementations-"))
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const track = createTestResourceScope(t, () => fs.rmSync(directory, { recursive: true, force: true }))
   const workspace = path.join(directory, "workspace")
   const sdk = path.join(directory, "sdk")
   fs.mkdirSync(workspace)
@@ -46,7 +47,7 @@ export function createFixture(t, { manyImplementations = 0, fillerCount = 270 } 
     + Array.from({ length: manyImplementations }, (_, index) =>
       `export class ExtraWorker${index} implements GenericContract<number> { run(value: number): number { return value } }\n`).join("")
   for (const [name, source] of Object.entries(sources)) fs.writeFileSync(path.join(workspace, name), source)
-  return { directory, workspace, sdk, sources, manyImplementations,
+  return { directory, workspace, sdk, sources, manyImplementations, track,
     uri: name => pathToFileURL(path.join(workspace, name)).href }
 }
 
@@ -72,7 +73,7 @@ export async function startSession(t, fixture, enabled, env = {}, roots) {
       ...env,
     },
   })
-  t.after(() => session.close().catch(() => {}))
+  fixture.track(() => session.close().catch(() => {}))
   let initialized
   if (roots) {
     initialized = await session.request("initialize", {

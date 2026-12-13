@@ -45,7 +45,7 @@ test("late physical exit settles the old handle without replenishing admission",
   assert.equal((await f.readiness()).error?.code, -32803, "exit alone cannot admit unchanged input")
   assert.equal(rows(f).filter(r => r.event === "created").length, 1)
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 3, text: "// repaired\n" + f.sources["Main.ets"] })
-  assert.deepEqual((await f.definition()).result, exactDefinition(f, "neverQueried", 0))
+  assert.deepEqual((await f.preparedDefinition()).result, exactDefinition(f, "neverQueried", 0))
   assert.equal(workerLifetime(f).peak, 1)
 })
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -57,7 +58,7 @@ test("same-SDK refresh observes an HMS declaration created after a negative look
   await fs.writeFile(fixture.entry, "declare namespace pushService { function getToken(): string }\nexport default pushService;\n")
   fixture.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
     params: { settings: { arkts: { sdk: { path: fixture.sdk } } } } })
-  const response = await fixture.session.request("textDocument/definition", fixture.params)
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.params)
   assert.equal(response.error, undefined)
   assert.ok(response.result?.some(result => result.uri === pathToFileURL(fixture.entry).href), JSON.stringify(response))
 })
@@ -67,7 +68,7 @@ test("same-SDK refresh replaces cached HMS declaration bytes", { timeout: 30000 
   await fs.writeFile(fixture.entry, "// SDK update\ndeclare namespace pushService { function getToken(): number }\nexport default pushService;\n")
   fixture.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
     params: { settings: { arkts: { sdk: { path: fixture.sdk } } } } })
-  const response = await fixture.session.request("textDocument/definition", fixture.params)
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.params)
   assert.equal(response.error, undefined)
   const definition = response.result?.find(result => result.uri === pathToFileURL(fixture.entry).href)
   assert.equal(definition?.range.start.line, 1, JSON.stringify(response))
@@ -92,7 +93,7 @@ for (const mode of ["relativeMissing", "namespaceMissing", "typesMissing"]) {
     assert.ok(preparation.params.report.inputIssues.some(issue => issue.layer === "sdk"), JSON.stringify(preparation))
     assert.deepEqual(preparation.params.report.availableCapabilities,
       ["definition", "typeDefinition", "hover", "signatureHelp", "completion", "completionResolve"])
-    const local = await fixture.session.request("textDocument/definition", {
+    const local = await preparedNavigation(fixture.session, "textDocument/definition", {
       textDocument: fixture.params.textDocument, position: { line: 3, character: 15 },
     })
     assert.equal(local.error, undefined)
@@ -194,7 +195,7 @@ test("ordinary configuration refresh clears a repaired SDK target mismatch", { t
   const published = await fixture.session.transport.notification("textDocument/publishDiagnostics",
     message => message.params.uri === fixture.params.textDocument.uri && message.params.version === 2, 15000)
   assert.ok(!published.params.diagnostics.some(diagnostic => diagnostic.code === "arkts.sdk.target"), JSON.stringify(published))
-  const response = await fixture.session.request("textDocument/definition", fixture.params)
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.params)
   assert.ok(response.result?.some(result => result.uri === pathToFileURL(fixture.entry).href))
 })
 
@@ -389,7 +390,7 @@ async function queryKit(t, mode = "direct", { session: existingSession, deferIni
   if (!deferInitialize) {
     await session.initialize()
     session.openDocument({ uri, version: 1, text: source })
-    response = await session.request("textDocument/definition", params, { timeoutMs: 15000 })
+    response = await preparedNavigation(session, "textDocument/definition", params, { timeoutMs: 15000 })
   }
   return { response, declaration, entry, session, sdk, params, workspace, source }
 }

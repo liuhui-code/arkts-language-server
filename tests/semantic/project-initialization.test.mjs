@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -46,7 +47,8 @@ test("no RSS budget preserves warm Programs and fresh complete results through e
     const timings = [], generations = []
     const request = async (method, params) => {
       const started = performance.now()
-      const response = await session.request(method, params, { timeoutMs: 20_000 })
+      const response = await (method === "textDocument/definition" ? preparedNavigation(session, method, params, { timeoutMs: 20_000 })
+        : session.request(method, params, { timeoutMs: 20_000 }))
       timings.push({ method, durationMs: performance.now() - started })
       assert.equal(response.error, undefined, JSON.stringify(response))
       return response.result
@@ -162,7 +164,7 @@ test("initial preparation covers every selected semantic group before a first qu
     assert.ok(!events().some(row => row.event.endsWith("compiler-query.start")), "initialization does not prequery a target")
     const file = "module4/src/main/ets/Query.ets", text = fs.readFileSync(path.join(workspace, file), "utf8")
     session.openDocument({ uri: uri(file), version: 1, text })
-    const response = await session.request("textDocument/definition", { textDocument: { uri: uri(file) },
+    const response = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri(file) },
       position: positionAt(text, text.lastIndexOf("Local4") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, [{ uri: uri("module4/src/main/ets/Local.ets"), range: {
@@ -242,7 +244,7 @@ test("initialization parses supported SDK declarations without adding unused API
     const content = 'import { InitiallyUnused } from "@ohos.unused"\nexport const chosen = new InitiallyUnused()\n'
     session.openDocument({ uri: fixture.uri("Main.ets"), version: 1, text: content })
     const query = { textDocument: { uri: fixture.uri("Main.ets") }, position: { line: 1, character: 28 } }
-    const definition = await session.request("textDocument/definition", query)
+    const definition = await preparedNavigation(session, "textDocument/definition", query)
     const sdkLocation = line => [{ uri: pathToFileURL(api).href,
       range: { start: { line, character: 13 }, end: { line, character: 28 } } }]
     assert.deepEqual(definition.result, sdkLocation(0))
@@ -251,11 +253,11 @@ test("initialization parses supported SDK declarations without adding unused API
     assert.equal(readParses().filter(row => row.file === api).length, 1, "first real API use must reuse the preparsed syntax")
     fs.writeFileSync(api, "// unnotified SDK edit\nexport class InitiallyUnused { value: number }\n")
     session.changeDocument({ uri: fixture.uri("Main.ets"), version: 2, text: content + "// refresh\n" })
-    const fresh = await session.request("textDocument/definition", query)
+    const fresh = await preparedNavigation(session, "textDocument/definition", query)
     assert.equal(fresh.error?.code, -32803, "an unwitnessed SDK mutation cannot publish an old retained result")
     session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
       params: { settings: { arkts: { sdk: { path: sdk } } } } })
-    const configured = await session.request("textDocument/definition", query)
+    const configured = await preparedNavigation(session, "textDocument/definition", query)
     assert.deepEqual(configured.result, sdkLocation(1))
     assert.equal(readParses().filter(row => row.file === api).length, 2, "new SDK bytes must replace a prefetched syntax pin")
     assert.deepEqual((await session.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })
@@ -279,7 +281,7 @@ test("automatic initialization catches up with documents opened and edited immed
     assert.equal(complete.params.report.semanticState, "ready", JSON.stringify(complete.params))
     const rows = fs.readFileSync(path.join(directory, "initial-parses.jsonl"), "utf8").trim().split("\n").map(JSON.parse)
     assert.equal(rows.filter(row => row.file === api).length, 1, "initialization after immediate edits must still preparse the SDK catalog")
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri("Main.ets") }, position: { line: 2, character: 23 } })
     assert.deepEqual(response.result, [{ uri: uri("Unopened.ets"),
       range: { start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }])

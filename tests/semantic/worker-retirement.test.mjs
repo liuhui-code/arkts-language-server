@@ -17,7 +17,7 @@ test("an unconfirmed termination failure cannot allow a parallel replacement", {
   assert.ok(f.events().some(e => e.event === "semantic.worker.retirement.failed" && e.exitConfirmed === false),
     "an unconfirmed exit must be observable as retirement failure")
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 3, text: "// corrected input\n" + f.sources["Main.ets"] })
-  const response = await f.definition()
+  const response = await f.preparedDefinition()
   f.report.observations.afterNewInput = response
   assert.deepEqual(response.result, exactDefinition(f, "neverQueried", 0), JSON.stringify(response))
   f.report.observations.beforeCleanup = workerLifetime(f)
@@ -36,7 +36,7 @@ test("an error reported after confirmed Worker exit permits a bounded later prob
   await until(() => rows(f).some(row => row.event === "terminate-fault"), "post-effect termination seam")
   f.report.observations.blocked = await f.readiness(false)
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 3, text: "// corrected input\n" + f.sources["Main.ets"] })
-  const response = await f.definition()
+  const response = await f.preparedDefinition()
   f.report.observations.beforeCleanup = workerLifetime(f)
   assert.deepEqual(response.result, exactDefinition(f, "neverQueried", 0), JSON.stringify(response))
   assert.equal(workerLifetime(f).peak, 1)
@@ -53,7 +53,7 @@ test("a caller can cancel while physical termination remains pending without sta
   await until(() => rows(f).some(row => row.event === "terminate-fault"), "pending physical termination")
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 3, text: "// newest input\n" + f.sources["Main.ets"] })
   const id = f.session.nextRequestId++
-  f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/definition", params: {
+  f.session.transport.send({ jsonrpc: "2.0", id, method: "textDocument/hover", params: {
     textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 23 } } })
   await f.barrier()
   f.session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id } })
@@ -62,6 +62,6 @@ test("a caller can cancel while physical termination remains pending without sta
   f.report.observations.pending = workerLifetime(f)
   assert.equal(rows(f).filter(row => row.event === "created").length, 1)
   fs.writeFileSync(path.join(f.directory, "audit-terminate-release"), "released")
-  assert.deepEqual((await f.definition()).result, exactDefinition(f, "neverQueried", 0))
+  assert.deepEqual((await f.preparedDefinition()).result, exactDefinition(f, "neverQueried", 0))
   assert.equal(workerLifetime(f).peak, 1)
 })

@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -63,7 +64,7 @@ test("a cancelled nonreturning checker still reaches its original execution dead
   assert.equal(stalled.phase, "checker")
   assert.equal(stalled.programStarts, stalled.programReturns)
   assert.equal(stalled.checkerStarts, stalled.checkerReturns + 1)
-  const result = await f.session.request("textDocument/definition", definition(f))
+  const result = await preparedNavigation(f.session, "textDocument/definition", definition(f))
   assert.equal(result.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(result))
   assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)
   const frames = f.session.transport.transcriptEntries.filter(({ entry }) =>
@@ -108,7 +109,7 @@ test("a corrected input admits one half-open build after the circuit stops, with
   const text = "// corrected unsaved input\n" + f.sources["Main.ets"]
   f.session.openDocument({ uri: f.uri("Main.ets"), version: 1, text })
   assert.equal((await f.readiness(false)).error?.code, -32803, "read-only status cannot start a probe")
-  const response = await f.session.request("textDocument/definition", {
+  const response = await preparedNavigation(f.session, "textDocument/definition", {
     ...definition(f), position: { line: 2, character: 23 } })
   assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))
   assert.equal((await f.readiness(true)).result?.semanticState, "ready")
@@ -141,7 +142,7 @@ test("a timed-out mutation and edits during recovery replay the latest overlay w
   for (let version = 2; version <= 101; version++) {
     f.session.changeDocument({ uri: f.uri("Main.ets"), version, text: text.replace("recovering", "recovering " + version) })
   }
-  const response = await f.session.request("textDocument/definition", {
+  const response = await preparedNavigation(f.session, "textDocument/definition", {
     ...definition(f), position: { line: 2, character: 23 } })
   assert.equal(response.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(response))
   assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)
@@ -192,7 +193,9 @@ test("a corrupt cancellation cell retires the isolate instead of crashing the pa
   const f = fixture(t)
   await ready(f)
   configure(f); await f.readiness(false)
-  f.fault("corrupt")
+  const warm = await preparedNavigation(f.session, "textDocument/definition", definition(f))
+  assert.equal(warm.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(warm))
+  f.fault("corrupt", 1, 0, { method: "define", forceChecker: true })
   const result = await f.session.request("textDocument/definition", definition(f))
   assert.equal(result.error?.code, -32603, JSON.stringify(result))
   await waitFor(() => f.events().some(e => e.event === "semantic.worker.recovery.complete"), "corrupt-cell recovery")

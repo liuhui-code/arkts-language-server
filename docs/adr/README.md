@@ -182,3 +182,11 @@ links the current per-feature status; focused and full verification remain disti
 ## 2026-11-30 integration candidate validation
 
 ADR0053–0057及0059–0061对应当前集成候选已完成本地最终`pnpm check:fast`2933/2933，零skip/cancel/todo；1135输入、5产物、73资产前后未变。各ADR仍为Proposed，独立审阅/平台CI状态由实际PR记录，不追认Accepted。ADR0058仅保留未采纳实验的历史文档，本轮没有将该实验实现纳入产品。合成20K补全规模对照不代替Photos/API20、Windows/Zed UI或正式耐久验收；详情与全局资格长尾仍未关闭。见[最终验证](../reports/2026-11-30-completion-admission-and-rollback.md)。
+
+- [0067：实际查询范围准备与逐模块资格](0067-query-scope-preparation-and-module-qualification.md) — Proposed、用户授权实施；补0062/0065实际目标与范围覆盖，分离根完整性和逐模块资格，保留0064输入及0066机会式高亮合同。
+
+- [0068：导航空答案与非阻塞准备](0068-nonblocking-navigation-preparation.md) — Proposed、用户授权方案1；空定义不触发全项目构建，冷导航返回暂不可用并共享后台准备。方案2执行隔离留待审视。
+
+- [0069：模块内语法恢复与全局绑定域分离](0069-module-local-recovery-and-global-binding-domain.md) — Proposed、缺陷修复；未完成的成员输入保持模块全局名字域，显式全局效果仍保守验证，避免 SDK 导入者范围膨胀。
+
+- [0070：补全展示上限与候选扩展](0070-completion-presentation-bound-and-enrichment.md) — Proposed、缺陷修复；共用原256项上限，列表填满后停止额外批次并返回未完列表，具体前缀保持后续导出召回。

@@ -3,13 +3,14 @@ import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 test("unchanged close/reopen preserves the returned Program while renewing document authority",
   { timeout: 30_000 }, async t => {
     const f = await start(t)
     const uri = f.uri("Main.ets"), text = f.sources["Main.ets"]
     const define = async () => {
-      const response = await f.session.request("textDocument/definition", {
+      const response = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri }, position: { line: 1, character: 25 },
       }, { timeoutMs: 10_000 })
       assert.equal(response.error, undefined, JSON.stringify(response))
@@ -101,7 +102,7 @@ for (const consistency of [undefined, "strict-disk"]) test(`an unchanged reopen 
     const uri = f.uri("Main.ets"), text = f.sources["Main.ets"].replace("./Unopened", "./dep/Target")
     fs.writeFileSync(path.join(f.workspace, "Main.ets"), text)
     f.session.openDocument({ uri, version: 7, text: text.replace("./dep/Target", "./MissingTarget") })
-    const unresolved = await f.session.request("textDocument/definition", {
+    const unresolved = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 },
     })
     assert.equal(unresolved.error, undefined, JSON.stringify(unresolved))
@@ -115,14 +116,15 @@ for (const consistency of [undefined, "strict-disk"]) test(`an unchanged reopen 
     fs.renameSync(source, outside)
     fs.symlinkSync(outside, source, process.platform === "win32" ? "junction" : "dir")
     f.session.openDocument({ uri, version: 1, text })
-    let rejected = await f.session.request("textDocument/definition", {
+    const request = consistency === "strict-disk" ? preparedNavigation.bind(null, f.session) : f.session.request.bind(f.session)
+    let rejected = await request("textDocument/definition", {
       textDocument: { uri }, position: { line: 1, character: 25 },
     })
     if (consistency === undefined) {
       assert.equal(rejected.error?.code, -32803, JSON.stringify(rejected))
       assert.equal(rejected.result, undefined, "the original unproven request cannot be restamped")
       const staleId = rejected.id
-      rejected = await f.session.request("textDocument/definition", {
+      rejected = await preparedNavigation(f.session, "textDocument/definition", {
         textDocument: { uri }, position: { line: 1, character: 25 },
       })
       assert.notEqual(rejected.id, staleId, "resynchronization serves a new request")
@@ -156,7 +158,7 @@ function close(f) {
 }
 
 async function definition(f, target, line = 0) {
-  const response = await f.session.request("textDocument/definition", {
+  const response = await preparedNavigation(f.session, "textDocument/definition", {
     textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 25 },
   }, { timeoutMs: 10_000 })
   assert.equal(response.error, undefined, JSON.stringify(response))

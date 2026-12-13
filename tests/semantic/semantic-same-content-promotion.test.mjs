@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
@@ -59,7 +60,7 @@ test("public API edits refresh imported member types after same-content promotio
         message => message.params.uri === uri("Target.ets") && message.params.version === 2, 20_000)
       session.changeDocument({ uri: uri("Target.ets"), version: 2, text: target })
       const position = positionAt(sources["Use.ets"], sources["Use.ets"].lastIndexOf("value") + 1)
-      const definition = await session.request("textDocument/definition", {
+      const definition = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: uri("Use.ets") }, position,
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -97,7 +98,7 @@ test("an import replacement after promotion cannot retain the old definition or 
       const publication = session.transport.notification("textDocument/publishDiagnostics",
         message => message.params.uri === uri("Use.ets") && message.params.version === 2, 20_000)
       session.changeDocument({ uri: uri("Use.ets"), version: 2, text: source })
-      const definition = await session.request("textDocument/definition", {
+      const definition = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: uri("Use.ets") }, position: positionAt(source, source.lastIndexOf("TargetThing") + 1),
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -168,13 +169,13 @@ test("disk deletion retains an open declaration but closing it cannot resurrect 
           params: { changes: [{ uri: uri("Target.ets"), type: 3 }] } })
         const query = { textDocument: { uri: uri("Use.ets") },
           position: positionAt(sources["Use.ets"], sources["Use.ets"].lastIndexOf("TargetThing") + 1) }
-        const open = await session.request("textDocument/definition", query, { timeoutMs: 20_000 })
+        const open = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 20_000 })
         assert.equal(open.error, undefined, JSON.stringify(open.error))
         assert.deepEqual(open.result, [{ uri: uri("Target.ets"),
           range: rangeAt(sources["Target.ets"], sources["Target.ets"].indexOf("TargetThing"), "TargetThing") }])
         session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose",
           params: { textDocument: { uri: uri("Target.ets") } } })
-        const closed = await session.request("textDocument/definition", query, { timeoutMs: 20_000 })
+        const closed = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 20_000 })
         assert.equal(closed.error, undefined, JSON.stringify(closed.error))
         assert.deepEqual(closed.result, [{ uri: uri("Use.ets"),
           range: rangeAt(sources["Use.ets"], sources["Use.ets"].indexOf("TargetThing"), "TargetThing") }],
@@ -220,7 +221,7 @@ test("switching SDK selection after promotion refreshes external types without l
         ["SdkThing", pathToFileURL(sdks[1].module).href, sdks[1].text, "SdkThing"],
         ["TargetThing", uri("Target.ets"), sources["Target.ets"], "TargetThing"],
       ]) {
-        const definition = await session.request("textDocument/definition", {
+        const definition = await preparedNavigation(session, "textDocument/definition", {
           textDocument: { uri: uri("Use.ets") },
           position: positionAt(sources["Use.ets"], sources["Use.ets"].lastIndexOf(name) + 1),
         }, { timeoutMs: 20_000 })
@@ -264,7 +265,7 @@ test("a package main change refreshes a promoted consumer without replacing its 
       fs.writeFileSync(path.join(workspace, "Use.ets"), 'export const diskOnly = "not the open buffer"\n')
       const query = { textDocument: { uri: uri("Use.ets") },
         position: positionAt(overlay, overlay.lastIndexOf("PackageThing") + 1) }
-      const first = await session.request("textDocument/definition", query, { timeoutMs: 20_000 })
+      const first = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 20_000 })
       assert.equal(first.error, undefined, JSON.stringify(first.error))
       assert.deepEqual(first.result, [{ uri: pathToFileURL(path.join(packageRoot, "First.ets")).href,
         range: rangeAt(texts[0], texts[0].indexOf("PackageThing"), "PackageThing") }])
@@ -272,7 +273,7 @@ test("a package main change refreshes a promoted consumer without replacing its 
       fs.writeFileSync(manifest, "{ main: 'Second.ets' }")
       session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: pathToFileURL(manifest).href, type: 2 }] } })
-      const second = await session.request("textDocument/definition", query, { timeoutMs: 20_000 })
+      const second = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 20_000 })
       assert.equal(second.error, undefined, JSON.stringify(second.error))
       assert.deepEqual(second.result, [{ uri: pathToFileURL(path.join(packageRoot, "Second.ets")).href,
         range: rangeAt(texts[1], texts[1].indexOf("PackageThing"), "PackageThing") }])
@@ -323,7 +324,7 @@ test("a selected target change replaces promoted global bindings without merging
             session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
               params: { changes: [{ uri: pathToFileURL(profilePath).href, type: 2 }] } })
           }
-          const definition = await session.request("textDocument/definition", query, { timeoutMs: 20_000 })
+          const definition = await preparedNavigation(session, "textDocument/definition", query, { timeoutMs: 20_000 })
           assert.equal(definition.error, undefined, JSON.stringify(definition.error))
           assert.deepEqual(definition.result, [{ uri: pathToFileURL(path.join(targetRoot, "src", name, "Platform.ets")).href,
             range: rangeAt(texts[index], texts[index].indexOf("PlatformThing"), "PlatformThing") }])
@@ -413,7 +414,7 @@ async function replay(t, { enabled, benchmark = true, edit = false, editOnOpen =
           .map(offset => ({ uri: uri("Use.ets"), range: rangeAt(sources["Use.ets"], offset, "TargetThing") }))]
       assert.deepEqual(response.result.map(JSON.stringify).sort(), expected.map(JSON.stringify).sort())
     }
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: uri(name) },
       position: positionAt(source, source.lastIndexOf("TargetThing") + 1),
     }, { timeoutMs: 20_000 })
@@ -432,7 +433,7 @@ async function replay(t, { enabled, benchmark = true, edit = false, editOnOpen =
         message => message.params.uri === uri("Use.ets") && message.params.version === version, 20_000)
       session.changeDocument({ uri: uri("Use.ets"), version, text: source })
       const position = positionAt(source, source.lastIndexOf("TargetThing") + 1)
-      const definition = await session.request("textDocument/definition", {
+      const definition = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: uri("Use.ets") }, position,
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))

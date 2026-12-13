@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -20,7 +21,7 @@ test("default committed input queries reuse the semantic model without whole-pro
   const uri = f.uri(`${folder}/Main.ets`)
   f.session.openDocument({ uri, version: 1, text: main })
   for (let i = 0; i < 3; i++) {
-    const result = await f.session.request("textDocument/definition", { textDocument: { uri },
+    const result = await preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri },
       position: positionAt(main, main.lastIndexOf("parse") + 1) })
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri, range: {
@@ -77,7 +78,7 @@ test("default input versions follow edit, undo, save and close/reopen authority 
   const x = await committedInputFixture(t)
   assert.deepEqual((await x.define()).result, x.expected)
   async function check(text) {
-    const result = await x.f.session.request("textDocument/definition", { textDocument: { uri: x.uri },
+    const result = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri: x.uri },
       position: positionAt(text, text.lastIndexOf("parse") + 1) })
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.deepEqual(result.result, [{ uri: x.uri, range: {
@@ -118,7 +119,7 @@ test("default input versions recover file moves and restoration with exact depen
     }
     const text = `import {helper} from "./${target}"; export const result=helper();\n`
     x.f.session.changeDocument({ uri: x.uri, version, text })
-    const response = await x.f.session.request("textDocument/definition", { textDocument: { uri: x.uri },
+    const response = await preparedNavigation(x.f.session, "textDocument/definition", { textDocument: { uri: x.uri },
       position: positionAt(text, text.lastIndexOf("helper") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
     const start = helper.indexOf("helper")

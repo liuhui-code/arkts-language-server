@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { createReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 /** Real public LSP workspace with independent module manifests and configurable source inputs. */
 export async function groupInputWorkspace(t, files, env = {}) {
@@ -30,7 +31,7 @@ export async function groupInputWorkspace(t, files, env = {}) {
   await session.transport.progress(progress.params.token, message => message.params.value.kind === "end", 10_000)
   const watch = (file, type = 2) => session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
     params: { changes: [{ uri: uri(file), type }] } })
-  const define = (file, text, symbol) => session.request("textDocument/definition", { textDocument: { uri: uri(file) },
+  const define = (file, text, symbol) => preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri(file) },
     position: positionAt(text, text.lastIndexOf(symbol) + 1) })
   return { ...fixture, write, watch, define, preparation: prepared.params.report }
 }

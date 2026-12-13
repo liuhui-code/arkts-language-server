@@ -53,3 +53,7 @@ export function pressureWorkerRecycleEnabled(environment: NodeJS.ProcessEnv): bo
   return environment.ARKTS_BENCHMARK_CONTROL === "1"
     && environment.ARKTS_L03_PRESSURE_WORKER_RECYCLE === "1"
 }
+/** The malformed-envelope discriminator shares the runtime command boundary. */
+export function isMutationLike(value: unknown): boolean {
+  return value !== null && typeof value === "object" && "revision" in value
+}

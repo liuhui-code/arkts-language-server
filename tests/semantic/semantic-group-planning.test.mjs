@@ -15,7 +15,9 @@ test("group root discovery is reused across queries and content revisions, then 
   const unit = { identity: { workspace: "/workspace", product: "default", module: "a", target: "default" },
     moduleRoot: "/workspace/a", sourceRoots: ["/workspace/a/src/main"], dependencies: [], reverseDependencies: [] }
   let graph = { status: "ready", complete: true, units: [unit] }
-  const model = { semanticGraph: () => graph, scopeFor: () => ({ moduleRoot: unit.moduleRoot }) }
+  const scope = () => ({ status: "ready", moduleRoot: unit.moduleRoot, sourceRoots: unit.sourceRoots })
+  const model = { semanticGraph: () => graph, scopeFor: scope,
+    resolveSourceScope: file => ({ scope: scope(), physicalPath: file }), physicalSourceRootsFor: () => unit.sourceRoots }
   const groups = new SemanticGroups({ projectFor: () => model })
   const membership = { status: "complete", revision: 1, paths: ["/workspace/a/src/main/A.ets", "/workspace/a/src/main/B.ets"] }
   const workspace = { rootPath: "/workspace", canonicalRootId: "/workspace", state: { path: membership.paths[0] },

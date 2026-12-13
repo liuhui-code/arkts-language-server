@@ -69,10 +69,21 @@ interface FileIdentityPhase {
 let fileIdentities: FileIdentityPhase | undefined
 interface PreparationValidation {
   readonly inputs: Map<object, ValidatedInput>
+  readonly deliveries: Map<object, () => void>
   readonly identities: FileIdentityPhase
 }
 let preparation: PreparationValidation | undefined
 let configurationFactCapture: { complete: boolean; observed: boolean } | undefined
+
+/** A consumed content delta remains load-owned even if another prepare follows. */
+export function retainPreparedSourceDelivery(owner: object, validate: () => void): void {
+  if (preparation && !preparation.deliveries.has(owner)) preparation.deliveries.set(owner, validate)
+}
+
+/** Validate the original bounded deliveries after raw publication observations. */
+export function assertPreparedSourceDeliveries(): void {
+  for (const validate of preparation?.deliveries.values() ?? []) validate()
+}
 
 /** Reuse only comparisons against immutable observations retained in THIS final
  * phase. Live owner/epoch/cancellation guards stay with the caller. Missing or
@@ -154,14 +165,15 @@ export function withSynchronousInputPreparation<Result>(run: () => Result, consi
 function synchronousInputPreparation<Result>(run: () => Result): Result {
   if (active || preparation || finalizing) return run()
   const previousIdentities = fileIdentities
-  const scope = { inputs: new Map<object, ValidatedInput>(), identities: newIdentityPhase() }
+  const scope = { inputs: new Map<object, ValidatedInput>(), deliveries: new Map<object, () => void>(), identities: newIdentityPhase() }
   preparation = scope
   fileIdentities = scope.identities
-  try { return run() }
+  try { const result = run(); assertPreparedSourceDeliveries(); return result }
   finally {
     preparation = undefined
     fileIdentities = previousIdentities
     scope.inputs.clear()
+    scope.deliveries.clear()
     clearIdentityPhase(scope.identities)
   }
 }

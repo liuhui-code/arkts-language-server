@@ -46,6 +46,7 @@ export class ProjectOperationScopes {
   private readonly facts = new Map<string, SourceFact>()
   private readonly rolePool: SourceRolePool
   private roles: ReadonlyMap<string, ProjectSourceRole> = new Map()
+  private globalPaths: { roles: ReadonlyMap<string, ProjectSourceRole>; paths: readonly string[] } | undefined
   private rolesDirty = false
   private overlayState: { current(): boolean } | undefined
   private factsState: CompletedFactsInputs | undefined
@@ -83,11 +84,35 @@ export class ProjectOperationScopes {
       && (!this.profile.dependencies?.baselineInputs || this.profile.dependencies.baselineInputs.current(checkpoint))
   }
 
+  globalSourcePaths(workspace?: SemanticWorkspaceView): readonly string[] {
+    if (workspace) this.ensure(workspace)
+    if (this.globalPaths?.roles !== this.roles) this.globalPaths = { roles: this.roles,
+      paths: Object.freeze([...this.roles].filter(([, role]) => role.ambient || role.opaque).map(([file]) => file)) }
+    return this.globalPaths.paths
+  }
+
   /** Pure influence metadata, not a Program, fresh-input certificate or READY. */
   prepareInfluence(allowed: readonly string[]): void { this.dependencies?.prepareInfluence(allowed) }
 
+  /** Group discovery and projection consume one synchronous source observation.
+   * This lends no cross-request authority to adapters without owned receipts. */
+  observe(workspace: SemanticWorkspaceView) {
+    const membership = this.ensure(workspace), revision = this.revision, generation = this.generation()
+    return { globals: this.globalSourcePaths(), project: (view: SemanticWorkspaceView,
+      allowed: readonly string[], roots: readonly string[], groupId: string): SemanticWorkspaceView => {
+      if (this.revision !== revision || this.generation() !== generation || !this.sameMembership(view, membership)) {
+        throw new SemanticInputUnavailableError()
+      }
+      return this.projectObserved(view, allowed, roots, groupId, membership)
+    } }
+  }
+
   project(workspace: SemanticWorkspaceView, allowed: readonly string[], roots: readonly string[], groupId: string): SemanticWorkspaceView {
-    const membership = this.ensure(workspace)
+    return this.observe(workspace).project(workspace, allowed, roots, groupId)
+  }
+
+  private projectObserved(workspace: SemanticWorkspaceView, allowed: readonly string[], roots: readonly string[],
+    groupId: string, membership: ProjectMembershipSnapshot): SemanticWorkspaceView {
     const allowedSet = scopePathMetadata(allowed).byIdentity
     const selected = new Set(this.dependencies?.roots(allowed) ?? allowed.filter(file => this.facts.get(file)?.role.ambient))
     const projected = !this.fullScopes.has(groupId)

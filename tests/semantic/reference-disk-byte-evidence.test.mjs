@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -111,7 +112,7 @@ async function completeFixture(t, extraObserver) {
     return result
   }
   const warm = async () => {
-    const result = await f.session.request("textDocument/definition", params)
+    const result = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(result.error, undefined, JSON.stringify(result))
     assert.equal(result.result?.length, 1)
     assert.equal(result.result[0].uri, f.uri("Unopened.ets"))

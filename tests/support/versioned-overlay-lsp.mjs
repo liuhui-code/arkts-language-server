@@ -1,3 +1,4 @@
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -51,7 +52,7 @@ export async function startFixture(t, source, enabled, controls = {}) {
 }
 
 export async function definition(session, uri, text) {
-  const response = await session.request("textDocument/definition", {
+  const response = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri }, position: positionAt(text, text.lastIndexOf("value")),
   }, { timeoutMs: 10_000 })
   assert.equal(response.error, undefined, JSON.stringify(response.error))

@@ -25,7 +25,7 @@ if (!require("node:worker_threads").isMainThread && process.env.ARKTS_LSP_LOG_DI
     globalThis.__groupMissingSelection = missingGroup
     try {
       const result = await run()
-      record({ event: "returned", uri: document.uri, version: document.version })
+      record({ event: "returned", uri: document.uri, version: document.version, prepared: result })
       return result
     } finally { globalThis.__groupMissingProgram = false; globalThis.__groupMissingSelection = false }
   }

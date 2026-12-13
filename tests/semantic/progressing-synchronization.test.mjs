@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -30,7 +31,7 @@ test("close/reopen during a progressing compiler commit retains one Worker and s
     f.session.documentVersions.delete(f.uri("Main.ets"))
     f.session.openDocument({ uri: f.uri("Main.ets"), version: 0, text })
     const params = { textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 23 } }
-    const definition = await f.session.request("textDocument/definition", params, { timeoutMs: 12_000 })
+    const definition = await preparedNavigation(f.session, "textDocument/definition", params, { timeoutMs: 12_000 })
     assert.deepEqual(definition.result, [{ uri: f.uri("Unopened.ets"), range: {
       start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }], JSON.stringify(definition))
     const highlights = await f.session.request("textDocument/documentHighlight", params)
@@ -53,8 +54,11 @@ test("checkpoint activity cannot extend the absolute execution deadline of a non
     fs.writeFileSync(path.join(graph, "Edge0.d.ts"), "export interface Step0 { value: number }\n")
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 10_000)
+    f.session.openDocument({ uri: f.uri("Main.ets"), version: 0, text: f.sources["Main.ets"] })
+    assert.equal((await preparedNavigation(f.session, "textDocument/definition", {
+      textDocument: { uri: f.uri("Main.ets") }, position: { line: 1, character: 23 } })).error, undefined)
     fs.writeFileSync(path.join(f.directory, "arm-progressing-sync"), "endless")
-    f.session.openDocument({ uri: f.uri("Main.ets"), version: 1,
+    f.session.changeDocument({ uri: f.uri("Main.ets"), version: 1,
       text: 'import type { Step0 } from "@ohos.graphGate"\n' + f.sources["Main.ets"] })
     const params = { textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 23 } }
     const id = f.session.nextRequestId++
@@ -77,7 +81,7 @@ test("checkpoint activity cannot extend the absolute execution deadline of a non
     assert.equal(stopped.limitMs, 1800)
     assert.ok(stopped.activitySequence > 0)
     fs.rmSync(path.join(f.directory, "arm-progressing-sync"))
-    const fresh = await f.session.request("textDocument/definition", params)
+    const fresh = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(fresh.result?.[0]?.uri, f.uri("Unopened.ets"), JSON.stringify(fresh))
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 2)
     const terminals = f.session.transport.transcriptEntries.filter(({ entry }) =>

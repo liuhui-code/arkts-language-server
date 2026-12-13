@@ -67,7 +67,7 @@ if (directory && path.basename(directory).startsWith("arkts-semantic-ready-")) {
     }
     globalThis.__unresponsiveTest = {
       block, run: (message, run) => jobs.run(message, run),
-      forceChecker() { const f = read(); return f.forceChecker === true && f.stage === "checker" && f.remaining > 0 && matches(f) },
+      forceChecker() { const f = read(); return f.forceChecker === true && (f.stage === "checker" || f.stage === "corrupt") && f.remaining > 0 && matches(f) },
       service(host, run) {
         for (const [name, stage] of [["getScriptFileNames", "roots"], ["getScriptSnapshot", "snapshot"],
           ["resolveModuleNames", "resolution"]]) {

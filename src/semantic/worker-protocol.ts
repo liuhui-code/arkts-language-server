@@ -1,3 +1,4 @@
+import { decodeEmptyWorkerArgs, decodeWorkerScopeArgs, preparationWireArgs, type WorkerPreparationArgs } from "./worker-empty-args.js"
 export type { SemanticWorkerWorkspaceFilesChangedMutation } from "./semantic-worker-workspace-mutation-codec.js"
 import type { SemanticWorkspaceFileChangeBatch } from "../contracts/semantic-engine.js"
 import { decodeWorkspaceFilesChangedMutation, type SemanticWorkerWorkspaceFilesChangedMutation } from "./semantic-worker-workspace-mutation-codec.js"
@@ -241,7 +242,8 @@ export interface SemanticWorkerRequestArgsByMethod {
       readonly trimFinalNewlines?: boolean
     }
   }
-  readonly prepareDocument: Readonly<Record<string, never>>
+  readonly prepareScope: { readonly scope?: "current"; readonly lifetime?: SharedArrayBuffer; readonly foreground?: true }
+  readonly prepareDocument: { readonly lifetime?: SharedArrayBuffer }
   readonly documentSymbols: Readonly<Record<string, never>>
   readonly diagnose: Readonly<Record<string, never>>
   readonly codeActions: { readonly range: SemanticWorkerRange }
@@ -547,9 +549,9 @@ export function decodeSemanticWorkerRequest(value: unknown): SemanticWorkerReque
     ? decodePositionArgs(input.args)
     : input.method === "outgoingCalls" || input.method === "incomingCalls"
       ? decodeCallHierarchyFollowupArgs(input.args)
-      : input.method === "semanticReadiness" || input.method === "prepareDocument" ? decodeRequestArgs(input.method, input.args) : undefined
+      : input.method === "semanticReadiness" || (input.method === "prepareDocument" || input.method === "prepareScope") ? decodeRequestArgs(input.method, input.args) : undefined
   const canonicalArgs = canonicalizeJson(
-    input.args,
+    input.method === "prepareDocument" || input.method === "prepareScope" ? preparationWireArgs(strictArgs as WorkerPreparationArgs) : input.args,
     MAX_SEMANTIC_WORKER_ARGS_BYTES,
     invalidRequest,
     requestArgsTooLarge,
@@ -708,7 +710,7 @@ export function decodeSemanticWorkerResponseForMethod<Method extends SemanticWor
     method === "outgoingCalls" || method === "incomingCalls" || method === "semanticReadiness",
   )
   if (method === "semanticReadiness") assertSemanticReadinessResponse(response, invalidResponse, expectedRootUri, isCanonicalSemanticWorkerFileUri)
-  if (response.ok && method === "prepareDocument" && typeof response.value !== "boolean") throw invalidResponse()
+  if (response.ok && (method === "prepareDocument" || method === "prepareScope") && typeof response.value !== "boolean") throw invalidResponse()
   if (!response.ok) {
     return response as SemanticWorkerMethodResponse<Method>
   }
@@ -1051,10 +1053,11 @@ function decodeRequestArgs(
       return decodeFoldingRangeArgs(value)
     case "formatDocument":
       return decodeFormattingArgs(value)
-    case "prepareDocument":
+    case "prepareScope": return decodeWorkerScopeArgs(value, invalidRequest, readSemanticWorkerCancellationState)
+    case "prepareDocument": return decodeWorkerScopeArgs(value, invalidRequest, readSemanticWorkerCancellationState, false)
     case "documentSymbols":
     case "diagnose":
-      return decodeEmptyArgs(value)
+      return decodeEmptyWorkerArgs(value, invalidRequest)
     case "resolveCodeAction":
       return decodeJsonFieldArgs(value, "action")
     case "signatureHelp":
@@ -1332,11 +1335,6 @@ function decodeFormattingArgs(
   }) as SemanticWorkerRequestArgsByMethod["formatDocument"]
 }
 
-function decodeEmptyArgs(value: unknown): Readonly<Record<string, never>> {
-  const args = ownDataRecord(value, [])
-  if (!args || !hasExactKeys(args, [])) throw invalidRequest()
-  return Object.freeze({})
-}
 
 function decodeSignatureHelpArgs(
   value: unknown,

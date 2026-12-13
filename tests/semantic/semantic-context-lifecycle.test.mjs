@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import { createRequire } from "node:module"
@@ -11,6 +12,7 @@ import { transformSync } from "esbuild"
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
 import { completeLogEvents } from "../support/complete-log-events.mjs"
+import { positionAt, rangeOf } from "../support/semantic-characterization-ranges.mjs"
 
 test("compiler trace collector failure preserves a completed semantic result", () => {
   const sourcePath = path.join(projectRoot, "src/core/types/compiler-query-timing.ts")
@@ -245,7 +247,7 @@ test("an undelivered compiler dependency must reset rather than reuse a stale so
   assert.deepEqual(closed.exit, { code: 0, signal: null })
 
   async function define() {
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: queryUri }, position: rangeOf(query, "KnownThing").start,
     }, { timeoutMs: 20_000 })
     assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -327,7 +329,7 @@ async function replayUnknownDeletion(t, sessionReuse, order) {
   assert.deepEqual((await session.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })
 
   async function define() {
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: queryUri }, position: rangeOf(query, "KnownThing").start,
     }, { timeoutMs: 20_000 })
     assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -404,7 +406,7 @@ async function replay(t, { trace, global = false, referenceTraceProbe = false,
   const results = [], checkpoints = [], referenceResults = []
   async function define(step) {
     const before = events().length
-    const response = await session.request("textDocument/definition", {
+    const response = await preparedNavigation(session, "textDocument/definition", {
       textDocument: { uri: queryUri }, position: positionAt(query, query.lastIndexOf("ObservedThing") + 1),
     }, { timeoutMs: 20_000 })
     assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -477,6 +479,8 @@ async function replay(t, { trace, global = false, referenceTraceProbe = false,
   session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
     params: { settings: { arkts: { sdk: { path: sdkB } } } } })
   await define("sdk-change")
+  const settled = await session.request("arkts/semanticReadiness", { rootUri: pathToFileURL(workspace).href, prepare: true })
+  assert.equal(settled.error, undefined, JSON.stringify(settled))
   const pressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
   assert.deepEqual(pressure.result, { applied: "level3" })
   await define("after-eviction")
@@ -487,14 +491,4 @@ async function replay(t, { trace, global = false, referenceTraceProbe = false,
   }))
   return { results, normalizedResults: results.map(normalize),
     referenceResults: referenceResults.map(normalize), diagnostics, checkpoints, events: events() }
-}
-
-function positionAt(source, offset) {
-  const prefix = source.slice(0, offset)
-  return { line: prefix.split("\n").length - 1, character: offset - prefix.lastIndexOf("\n") - 1 }
-}
-
-function rangeOf(source, name) {
-  const start = source.indexOf(name)
-  return { start: positionAt(source, start), end: positionAt(source, start + name.length) }
 }

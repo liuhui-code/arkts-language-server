@@ -16,7 +16,7 @@ export function completionPreparation(scoped: boolean, memberGroup: boolean,
   profile: "closure" | "current", membershipComplete: () => boolean) {
   const includeWorkspaceFiles = !scoped && membershipComplete()
   return { includeWorkspaceFiles,
-    projectRootProfile: memberGroup ? "closure" as const : scoped ? "current" as const : profile,
+    projectRootProfile: memberGroup ? "closure" as const : scoped || !includeWorkspaceFiles ? "current" as const : profile,
     scopeIncomplete: !scoped && !includeWorkspaceFiles }
 }
 
@@ -39,7 +39,7 @@ export function completionQueryPlan(query: SemanticQuery, runtime: Omit<Interact
   // Provider batches explicitly own their roots, including discovery selected after partial admission.
   return { memberAccess: member.memberAccess, discovery,
     scope: { ...scope, ...(discovery ? { projectRootProfile: "current" as const } : {}),
-      scopeIncomplete: scope.scopeIncomplete || !!(runtime.operationScoped && !member.memberAccess && !discovery
+      scopeIncomplete: scope.scopeIncomplete || !!(discovery && !runtime.operationScoped) || !!(runtime.operationScoped && !member.memberAccess && !discovery
         && query.completionDiscovery?.incomplete !== false) }, augmentation }
 }
 

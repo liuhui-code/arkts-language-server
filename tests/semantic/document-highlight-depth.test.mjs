@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { buildSync } from "esbuild"
 
 import { LspProcess, projectRoot } from "../support/lsp-process.mjs"
+import { preparedNavigationResponse } from "../support/prepared-navigation-lsp.mjs"
 
 const fixtureRoot = path.join(projectRoot, "fixtures", "semantic", "document-highlight")
 const overlayText = [
@@ -77,7 +78,9 @@ test("highlights declaration writes and reads from the current changed overlay",
     jsonrpc: "2.0", id: 3, method: "textDocument/definition",
     params: { textDocument: { uri: documentUri }, position: ranges[2].start },
   })
-  const definition = await server.response(3)
+  const definition = await preparedNavigationResponse(server, 3, "textDocument/definition", {
+    textDocument: { uri: documentUri }, position: ranges[2].start,
+  })
   assert.equal(definition.error, undefined, JSON.stringify(definition))
   assert.deepEqual(definition.result, [{ uri: documentUri, range: ranges[0] }])
   server.send({

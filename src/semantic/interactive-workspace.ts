@@ -10,6 +10,7 @@ import type { SemanticDocumentStore, SemanticWorkspaceView, ProjectMembershipRef
 import { assertCompleteProjectMembership, prepareCompleteProjectWorkspace } from "./workspace-membership-admission.js"
 import { WORKSPACE_CATALOG_STAMP, WORKSPACE_MEMBERSHIP_PROOF } from "../core/workspace/semantic-workspace-view.js"
 import { SemanticInputUnavailableError } from "../core/types/typescript-query-inputs.js"
+import { retainPreparedSourceDelivery } from "../project/request-input-validation.js"
 
 type ReadinessCatalogPreparation = Pick<ProjectMembershipRefresh, "changed" | "catalogStamp">
   & { readonly membershipCurrent?: () => boolean }
@@ -54,6 +55,10 @@ export function refreshInteractiveReadiness(documents: SemanticDocumentStore,
     throw new SemanticInputUnavailableError()
   }
   if (!engines.needsReadinessRootRefresh(workspace)) return
+  const originalMembership = catalogPreparation?.membershipCurrent
+  if (originalMembership) retainPreparedSourceDelivery(originalMembership, () => {
+    if (!originalMembership()) throw new SemanticInputUnavailableError()
+  })
   const captured = original !== undefined && original.revision !== null
   // A live compiler can outlive the bounded catalog cache. With no early change,
   // preserve its conservative existing path rather than creating a permanent denial.
@@ -76,9 +81,14 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
     readonly certifyReadiness: boolean | "query-inputs"
     readonly requireGroup?: boolean
   }) {
-  const { projectRootProfile, additionalSemanticRoots } = options
+  let { projectRootProfile } = options
+  const { additionalSemanticRoots } = options
   const certifyReadiness = options.certifyReadiness !== false, refreshReadiness = options.certifyReadiness === true
   const includeWorkspaceFiles = options.includeWorkspaceFiles !== false
+  const project = document.source?.kind === "disk" ? undefined : projects.projectFor(document.uri)
+  // An incomplete catalog cannot authorize original/full scope, but must not
+  // revoke an already legal document-local model (e.g. prepareCallHierarchy).
+  if (!includeWorkspaceFiles && documents.membershipFor(fileURLToPath(document.source?.kind === "disk" ? document.source.rootUri : project!.rootUri)).status === "partial") projectRootProfile = "current"
   if (options.includeWorkspaceFiles === "definition-fallback") {
     const rootUri = document.source?.kind === "disk" ? document.source.rootUri : projects.projectFor(document.uri).rootUri
     if (documents.hasCurrentCapacityFailure(fileURLToPath(rootUri))) throw new SemanticInputUnavailableError()
@@ -97,7 +107,7 @@ export function prepareInteractiveContext(documents: SemanticDocumentStore, engi
       : includeWorkspaceFiles || projectRootProfile === "current" && !engines.hasOperationScopes(workspace.rootPath, prepared.position.path) ? engines.prepare(workspace)
       : engines.prepareInteractive(workspace, () => documents.membershipFor(workspace.rootPath), certifyReadiness), position: prepared.position }
   }
-  const workspace = projects.projectFor(document.uri)
+  const workspace = project!
   const legacyPosition = toLegacyPosition(document, position, workspace)
   const catalogPreparation = prepareReadinessCatalog(documents, engines, legacyPosition.workspaceRoot!,
     certifyReadiness && (includeWorkspaceFiles || projectRootProfile === "current"
@@ -182,6 +192,7 @@ export function prepareCallHierarchyContext(documents: SemanticDocumentStore, en
     root => prepareReadinessCatalog(documents, engines, root, true,
       includeWorkspaceFiles))
   refreshInteractiveReadiness(documents, engines, prepared.workspace, prepared.catalogPreparation)
+  if (!includeWorkspaceFiles && documents.membershipFor(prepared.workspace.rootPath).status === "partial") projectRootProfile = "current"
   return {
     engine: includeWorkspaceFiles || projectRootProfile === "current" ? engines.prepare(interactiveWorkspace(
       prepared.workspace, prepared.position.path, includeWorkspaceFiles, projectRootProfile))

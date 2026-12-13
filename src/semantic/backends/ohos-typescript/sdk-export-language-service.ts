@@ -3,7 +3,7 @@ import ts from "typescript"
 import type { ProjectSdkSelection } from "../../../core/sdk/project-sdk.js"
 import { sdkExportIndex } from "./sdk-export-index.js"
 import { SemanticInputUnavailableError } from "../../../core/types/typescript-query-inputs.js"
-import { initialPreparationActive } from "../../coordinator/initial-preparation.js"
+import { initialSdkExportPreparationActive } from "../../coordinator/initial-preparation.js"
 
 const sdkEntries = new WeakMap<ts.CompletionInfo, readonly ts.CompletionEntry[]>()
 const fences = new WeakMap<ts.LanguageService, { begin(): void; end(): void; assert(): void }>()
@@ -68,7 +68,7 @@ export function sdkExportLanguageService(host: ts.LanguageServiceHost, sdk: Proj
     return result
   }
   service.dispose = () => { try { dispose() } finally { fences.delete(service); index.release() } }
-  if (initialPreparationActive()) {
+  if (initialSdkExportPreparationActive()) {
     index.getProgram()
     if (!index.current()) { disabled = true; index.revoke() }
   }

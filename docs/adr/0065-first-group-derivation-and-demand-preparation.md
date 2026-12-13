@@ -1,5 +1,7 @@
 # ADR0065：首次组派生复用与按需求准备
 
+2026-12-13：[ADR0068](0068-nonblocking-navigation-preparation.md)经用户授权将冷definition/typeDefinition改为暂不可用响应和原owner后台准备；不修改组资格、lease、单Worker和其他能力的等待合同。已实施并通过本地定向验证，验收边界见该ADR。
+
 - 日期：2026-12-03。
 - 状态：Proposed，用户已明确授权更新相关决定并实施P1/P2；不伪造独立审阅或Accepted。
 - 问题：NAV-REPEAT-001的首次方法路径，父47cad088叠加本地0062/0063/0064已验证候选。
@@ -166,3 +168,13 @@ P3未盲目实施，真实UI/Windows/耐久与冷答案1s目标未关闭。Propo
 候选B公开打开组18/18、扩大230/230、同Photos/SDK普通协议24/24精确，最终新完整
 `pnpm check:fast`3052/3052通过、零fail/skip/cancel；1165输入/全部CJS无漂移，5产物与Photos一致。
 实际组准备2465ms、打开至首次方法2723ms、编辑首方法1538ms；上述1s/UI等开放项没有因回归绿而关闭。
+
+## 2026-12-04 实际范围与模块资格补充
+
+见 [ADR0067](0067-query-scope-preparation-and-module-qualification.md)（Proposed、用户授权实施）。根准备结清不证明目标实际覆盖；内部范围需求回到原项目/世代 owner，在既有1800秒准备执行预算内共享，不延长普通30秒业务期限。根图完整性与逐模块/依赖闭包资格分开，失败候选、未知全局输入及完整搜索域不得过滤。本文原始取消/恢复、输入身份和最终围栏不变；不追认 Proposed 为 Accepted。
+
+2026-12-05回归修订见ADR0067（仍Proposed）：单根且**已暖**可以复用，不等于按根数即可跳过operation owner元数据。SDK修复后同世代的冷单根组也必须有可进入的严格准备路径；本轮撤销根数捷径，保留实际暖回执。prepare命令完成到前台逻辑查询结束之间的有界资源租约不能提前清空，否则显式预算会在后继前驱逐刚准备的owner。此修订不改变1800/30秒、恢复预算、输入/全局域及完整搜索约束，也不把本轮实施授权当独立Accepted评审。
+
+### ADR0067 pre-merge clarification (2026-12-05)
+
+An empty projection does not create a duplicate SDK-only group Program. A single group alone still grants no reuse: the already existing original owner must cover all requested entries and retain complete SDK/configuration, the single qualified unit and native current/final full-membership proofs. This path grants no group success and builds no broader Program. SDK-only/multi-module/unknown-impact cases keep strict preparation. See [ADR0067](0067-query-scope-preparation-and-module-qualification.md).

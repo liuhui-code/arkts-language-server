@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -8,6 +9,7 @@ for (const stableDirectoryIds of [true, false]) {
 test(`complete catalog queries preserve freshness and recover after unnotified deletion (stable-directory-ids=${stableDirectoryIds})`,
   { timeout: 60_000 }, async t => {
     const f = createReadinessFixture(t, { ARKTS_BENCHMARK_CONTROL: "0", ARKTS_MEMORY_BUDGET_MB: undefined,
+      ARKTS_QUERY_INPUT_CONSISTENCY: "strict-disk", // This legacy matrix explicitly verifies unnotified disk reconciliation.
       // Keep initialization anchored outside noise; filesystem enumeration order is unspecified.
       ARKTS_TEST_MEMBERSHIP_FIRST_SOURCE: "Main.ets",
       ARKTS_TEST_WEAK_DIRECTORY_IDS: stableDirectoryIds ? "0" : "1",
@@ -33,23 +35,30 @@ test(`complete catalog queries preserve freshness and recover after unnotified d
     const before = scans(), timings = []
     const bodyReadsBefore = observations().filter(e => e.kind === "noise-read").length
     const params = { textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 3 } }
+    const reconcile = async () => {
+      const ready = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+      assert.equal(ready.error, undefined, JSON.stringify(ready))
+      assert.equal(ready.result.semanticState, "ready")
+    }
     for (let i = 0; i < 3; i++) {
       const started = performance.now()
-      const response = await f.session.request("textDocument/definition", params, { timeoutMs: 15_000 })
+      const response = await preparedNavigation(f.session, "textDocument/definition", params, { timeoutMs: 15_000 })
       timings.push(performance.now() - started)
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [], "complete scope certifies the absent symbol")
     }
     const after = scans()
     t.diagnostic(JSON.stringify({ parent: "04282ed", files: 34, scansBefore: before, scansAfter: after, timings }))
-    assert.equal(after, stableDirectoryIds ? before : before + 3,
-      "only a proven native directory identity may replace full enumeration")
+    assert.equal(after, before, "an empty definition does not request another full-catalog fallback")
     const currentReads = observations().filter(e => e.kind === "noise-read").slice(bodyReadsBefore)
-    t.diagnostic(JSON.stringify({ publicationReads: currentReads.length, firstCaller: currentReads[0]?.caller.slice(0, 2) }))
+    t.diagnostic(JSON.stringify({ publicationReads: currentReads.length, firstCaller: currentReads[0]?.caller.slice(0, 2),
+      programs: f.events().filter(e => /definition.complete|source-owner.complete/.test(e.event)) }))
     assert.equal(currentReads.filter(row => row.scope !== "publication-fence").length, 0,
       "repeated complete-scope queries reuse compiler source bodies")
-    assert.equal(currentReads.filter(row => row.scope === "publication-fence").length, 3 * 32,
-      "each complete empty answer still reads every actual input for its independent publication fence")
+    assert.equal(currentReads.filter(row => row.scope === "publication-fence").length, 0,
+      "an empty answer must not dispatch the removed whole-project fallback and reread its raw delivery")
+    assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").length, 3,
+      "each public empty query executes one actual definition; later input-mutation controls still apply")
 
     // No directory-entry change: a directory-only fast fence must not certify
     // the previous empty answer after an existing source becomes a global script.
@@ -61,7 +70,8 @@ test(`complete catalog queries preserve freshness and recover after unnotified d
     if (bodyChanged.error) assert.equal(bodyChanged.error.code, -32803, JSON.stringify(bodyChanged))
     else assert.deepEqual(bodyChanged.result, [{ uri: f.uri("noise/Unused7.ts"), range: {
       start: { line: 0, character: 17 }, end: { line: 0, character: 30 } } }])
-    const bodyCurrent = await f.session.request("textDocument/definition", params)
+    await reconcile()
+    const bodyCurrent = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(bodyCurrent.error, undefined, JSON.stringify(bodyCurrent))
     assert.deepEqual(bodyCurrent.result, [{ uri: f.uri("noise/Unused7.ts"), range: {
       start: { line: 0, character: 17 }, end: { line: 0, character: 30 } } }])
@@ -70,7 +80,8 @@ test(`complete catalog queries preserve freshness and recover after unnotified d
     const restoredBody = await f.session.request("textDocument/definition", params)
     if (restoredBody.error) assert.equal(restoredBody.error.code, -32803, JSON.stringify(restoredBody))
     else assert.deepEqual(restoredBody.result, [])
-    assert.deepEqual((await f.session.request("textDocument/definition", params)).result, [])
+    await reconcile()
+    assert.deepEqual((await preparedNavigation(f.session, "textDocument/definition", params)).result, [])
 
     // No watched-files notification: a retained complete namespace proof must detect actual namespace changes.
     fs.rmSync(noise, { recursive: true })
@@ -81,12 +92,13 @@ test(`complete catalog queries preserve freshness and recover after unnotified d
     if (changedNamespace.error) assert.equal(changedNamespace.error.code, -32803, JSON.stringify(changedNamespace))
     else assert.deepEqual(changedNamespace.result, [{ uri: f.uri("Ambient.ts"), range: {
       start: { line: 0, character: 17 }, end: { line: 0, character: 30 } } }])
-    const recovered = await f.session.request("textDocument/definition", params, { timeoutMs: 15_000 })
+    await reconcile()
+    const recovered = await preparedNavigation(f.session, "textDocument/definition", params, { timeoutMs: 15_000 })
     assert.equal(recovered.error, undefined, JSON.stringify(recovered))
     assert.deepEqual(recovered.result, [{ uri: f.uri("Ambient.ts"), range: {
       start: { line: 0, character: 17 }, end: { line: 0, character: 30 },
     } }])
-    const valid = await f.session.request("textDocument/definition", {
+    const valid = await preparedNavigation(f.session, "textDocument/definition", {
       ...params, position: { line: 1, character: 25 },
     })
     assert.deepEqual(valid.result, [{ uri: f.uri("Unopened.ets"), range: {
@@ -119,13 +131,17 @@ for (const first of ["Main.ets", "Repair.ts"]) {
       assert.equal(anchored.error, undefined, JSON.stringify(anchored))
       assert.deepEqual(anchored.result.unavailableReasons, ["project-membership-incomplete"])
       const params = { textDocument: { uri: f.uri("Main.ets") }, position: { line: 2, character: 3 } }
-      const failed = await f.session.request("textDocument/definition", params)
-      assert.equal(failed.error?.code, -32803, JSON.stringify(failed))
+      const failed = await preparedNavigation(f.session, "textDocument/definition", params)
+      assert.equal(failed.error, undefined, JSON.stringify(failed))
+      assert.deepEqual(failed.result, [], "a settled current model does not expand an empty lookup into the unavailable full catalog")
       const namespace = fs.statSync(f.workspace, { bigint: true })
       fs.writeFileSync(repaired, "declare function unknownMember(): number\n")
       assert.equal(fs.statSync(f.workspace, { bigint: true }).mtimeNs, namespace.mtimeNs,
         "repair only the existing file body; a directory-stamp-only negative cache would stay poisoned")
-      const current = await f.session.request("textDocument/definition", params)
+      const ready = await f.session.request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare: true })
+      assert.equal(ready.error, undefined, JSON.stringify(ready))
+      assert.equal(ready.result.semanticState, "ready")
+      const current = await preparedNavigation(f.session, "textDocument/definition", params)
       assert.equal(current.error, undefined, JSON.stringify(current))
       assert.deepEqual(current.result, [{ uri: f.uri("Repair.ts"), range: {
         start: { line: 0, character: 17 }, end: { line: 0, character: 30 },

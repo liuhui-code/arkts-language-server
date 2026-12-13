@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
@@ -63,7 +64,7 @@ test("L2 is rearmed only after a compiler query rebuilds a Program", { timeout: 
   await session.transport.notification("textDocument/publishDiagnostics",
     message => message.params.uri === uri && message.params.version === 1, 20_000)
 
-  const initialDefinition = await session.request("textDocument/definition", {
+  const initialDefinition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri }, position: { line: 1, character: 26 },
   }, { timeoutMs: 20_000 })
   assert.equal(initialDefinition.error, undefined, JSON.stringify(initialDefinition.error))
@@ -92,7 +93,7 @@ test("L2 is rearmed only after a compiler query rebuilds a Program", { timeout: 
   assert.equal(trimCount(logDirectory), 1,
     "an invalid rename must not rearm L2 when it did not rebuild a Program")
 
-  const definition = await session.request("textDocument/definition", {
+  const definition = await preparedNavigation(session, "textDocument/definition", {
     textDocument: { uri }, position: { line: 1, character: 26 },
   }, { timeoutMs: 20_000 })
   assert.equal(definition.error, undefined, JSON.stringify(definition.error))
@@ -138,13 +139,14 @@ test("observed compiler rebuild costs stay attached to the leased context withou
       message => message.params.uri === uri && message.params.version === 1, 20_000)
     assert.deepEqual(diagnostic.params.diagnostics, [])
     const costs = () => readEvents(logs).filter(event => event.event === "semantic.context.cost")
-    assert.equal(costs().length, 1, "normal diagnostics observed one compiler rebuild")
-    const initial = costs()[0]
+    assert.equal(costs().length, 2, "SDK-only initialization and normal diagnostics each observed one actual build")
+    const initial = costs()[1]
+    assert.equal(costs()[0].contextSequence, initial.contextSequence, "the original root owns both preparation scopes")
     assert.ok(Number.isFinite(initial.rebuildCostMs) && initial.rebuildCostMs > 0)
     assert.equal(initial.leaseCount, 1)
     assert.equal(initial.reason, "compiler-build")
     const define = async (declarationLine = 0) => {
-      const response = await session.request("textDocument/definition", {
+      const response = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri }, position: { line: declarationLine + 1, character: 26 },
       }, { timeoutMs: 20_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -153,30 +155,32 @@ test("observed compiler rebuild costs stay attached to the leased context withou
       } }])
     }
     await define()
-    assert.equal(costs().length, 1, "a hot definition did not observe another compiler build")
+    assert.equal(costs().length, 2, "a hot definition did not observe another compiler build")
     const pressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level2" })
     assert.deepEqual(pressure.result, { applied: "level2" }, JSON.stringify(pressure.error))
     await define()
-    assert.equal(costs().length, 2, "a nested traced post-trim definition retains its build observation")
+    assert.equal(costs().length, 3, "the post-trim preparation retains its build observation")
     const rebuilt = costs().at(-1)
-    const timing = readEvents(logs).findLast(event => event.event === "semantic.definition.complete")
+    const timing = readEvents(logs).findLast(event => event.event === "semantic.preparation.compiler.complete")
     assert.equal(rebuilt.contextSequence, initial.contextSequence)
     assert.equal(rebuilt.leaseCount, 1)
     assert.ok(Number.isFinite(rebuilt.rebuildCostMs) && rebuilt.rebuildCostMs > 0)
     assert.ok(timing.createProgramMs > 0)
     assert.ok(Math.abs(rebuilt.rebuildCostMs - timing.createProgramMs) < 0.000001,
-      "the owner stores observed grouped compiler time, not total request latency or a file-count estimate")
+      "the owner stores the actual preparation build time, not the hot successor or a file-count estimate")
+    assert.equal(readEvents(logs).findLast(event => event.event === "semantic.definition.complete").createProgramMs, 0,
+      "the business successor must reuse the prepared Program")
     session.changeDocument({ uri, version: 2, text: `// 😀 latest\n${source}` })
     const latest = await session.transport.notification("textDocument/publishDiagnostics",
       message => message.params.uri === uri && message.params.version === 2, 20_000)
     assert.deepEqual(latest.params.diagnostics, [])
-    assert.equal(costs().length, 3, "the latest overlay may observe a new compiler build")
+    assert.equal(costs().length, 4, "the latest overlay may observe a new compiler build")
     await define(1)
-    assert.equal(costs().length, 3, "a hot query of the edited overlay must not invent a build")
+    assert.equal(costs().length, 4, "a hot query of the edited overlay must not invent a build")
     const level3 = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
     assert.deepEqual(level3.result, { applied: "level3" }, JSON.stringify(level3.error))
     await define(1)
-    assert.equal(costs().length, 4)
+    assert.equal(costs().length, 5)
     const fresh = costs().at(-1)
     assert.notEqual(fresh.contextSequence, initial.contextSequence)
     const creation = readEvents(logs).find(event => event.event === "semantic.context.create"
@@ -248,7 +252,7 @@ for (const [name, benchmarkControl, costFlag, rearmFlag] of [
         assert.deepEqual(diagnostic.params.diagnostics, [])
       }
       const define = async root => {
-        const response = await session.request("textDocument/definition", {
+        const response = await preparedNavigation(session, "textDocument/definition", {
           textDocument: { uri: root.uri }, position: { line: 1, character: 26 },
         }, { timeoutMs: 20_000 })
         assert.equal(response.error, undefined, JSON.stringify(response.error))
@@ -377,7 +381,7 @@ test(name,
     const expensive = costs[0].rebuildCostMs > costs[1].rebuildCostMs ? 0 : 1
     const cheap = 1 - expensive
     const define = async root => {
-      const response = await session.request("textDocument/definition", {
+      const response = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: root.uri }, position: { line: 1, character: 26 },
       }, { timeoutMs: 20_000 })
       assert.equal(response.error, undefined, JSON.stringify(response.error))

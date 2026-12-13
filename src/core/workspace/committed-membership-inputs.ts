@@ -18,6 +18,13 @@ export class CommittedMembershipInputs {
 
   capture(lexical: string, root: string): CommittedQueryInputs | undefined {
     if (!isCommittedQuery()) return undefined
+    const input = this.version(root)
+    if (input) registerCommittedInputs(lexical, root, this.port.entries.get(root)!.completeProof!, input)
+    return input
+  }
+
+  /** Producer metadata only; strict preparation cannot register snapshot authority. */
+  version(root: string): CommittedQueryInputs | undefined {
     const p = this.port, entry = p.entries.get(root), proof = entry?.completeProof
     if (entry?.status !== "complete" || !proof || !isNativeCompleteMembershipProof(proof) || proof.invalidated) return undefined
     let input = this.values.get(entry)
@@ -31,7 +38,6 @@ export class CommittedMembershipInputs {
       () => proof.invalidate())
       this.values.set(entry, input)
     }
-    registerCommittedInputs(lexical, root, proof, input)
     return input
   }
 }

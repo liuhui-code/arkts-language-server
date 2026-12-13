@@ -95,10 +95,10 @@ export class SemanticWorkerWatchdog {
       const command = entry.command
       const request = "method" in command ? command : undefined
       const method = request?.method ?? "mutation"
-      const preparing = request?.method === "prepareDocument" || request?.method === "semanticReadiness" && request.args.prepare === true
+      const preparing = request?.method === "prepareDocument" || request?.method === "prepareScope" || request?.method === "semanticReadiness" && request.args.prepare === true
       const limit = !request ? this.limits.mutation : preparing
         ? this.limits.preparation : method === "semanticReadiness" ? this.limits.readiness
-          : ["references", "rename", "incomingCalls"].includes(method)
+          : request && usesGlobalRequestDeadline(request.method)
           ? this.limits.global : this.limits.request
       // A longer prepare execution budget must not extend posted queue waits.
       const queueLimit = Math.max(preparing ? 0 : limit, this.limits.postedQueue)
@@ -149,3 +149,4 @@ export class SemanticWorkerWatchdog {
   }
 }
 function key(epoch: number, id: number): string { return epoch + ":" + id }
+import { usesGlobalRequestDeadline } from "./semantic-request-lanes.js"

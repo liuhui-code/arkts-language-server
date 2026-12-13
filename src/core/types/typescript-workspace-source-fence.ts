@@ -21,12 +21,22 @@ export function assertCurrentWorkspaceSources(workspace: SemanticWorkspaceView, 
   for (const input of workspace.changedDiskInputs ?? []) {
     const validate = () => {
       checkpoint()
-      if (!access || !workspace.projectMembership || canonicalSourcePath(input.path) !== input.physicalPath) return false
-      const content = access.read(workspace.canonicalRootId, workspace.projectMembership.revision, input.path, input.token)
+      assertChangedDiskInput(workspace, input, access)
       checkpoint()
-      return content !== null && createHash("sha256").update(content).digest("hex") === input.sourceSha256
+      return true
     }
     if (!validateRequestInput(input, 0, 0, validate)) throw new SemanticInputUnavailableError()
   }
   checkpoint()
+}
+
+/** Compare the delivered bytes and namespace; never rebase the original token. */
+export function assertChangedDiskInput(workspace: SemanticWorkspaceView,
+  input: NonNullable<SemanticWorkspaceView["changedDiskInputs"]>[number], access?: ProjectFileAccessPort): void {
+  if (!access || !workspace.projectMembership || canonicalSourcePath(input.path) !== input.physicalPath) {
+    throw new SemanticInputUnavailableError()
+  }
+  const content = access.read(workspace.canonicalRootId, workspace.projectMembership.revision, input.path, input.token)
+  if (content === null || createHash("sha256").update(content).digest("hex") !== input.sourceSha256
+    || canonicalSourcePath(input.path) !== input.physicalPath) throw new SemanticInputUnavailableError()
 }

@@ -4,6 +4,7 @@ import os from "node:os"
 import { createSdkPartialScopeFixture } from "./sdk-partial-scope-lsp.mjs"
 import { initializeReadinessFixture } from "./semantic-readiness-lsp.mjs"
 import { positionAt } from "./resident-interactive-lsp.mjs"
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 
 export async function committedInputFixture(t, { ready = false, setup, physicalTemp = false, mainText, mainFile = "Main.ets", expectedIndexedFiles = 100, ...env } = {}) {
   const fixture = createSdkPartialScopeFixture(t, undefined, {
@@ -26,7 +27,8 @@ export async function committedInputFixture(t, { ready = false, setup, physicalT
   f.session.openDocument({ uri, version: 1, text: main })
   const params = { textDocument: { uri }, position: positionAt(main, main.lastIndexOf("parse") + 1) }
   return { ...fixture, main, uri, params,
-    define: () => f.session.request("textDocument/definition", params),
+    // Semantic oracle queries wait by issuing a fresh public request after preparation.
+    define: () => preparedNavigation(f.session, "textDocument/definition", params),
     expected: [{ uri, range: { start: positionAt(main, main.indexOf("parse")),
       end: positionAt(main, main.indexOf("parse") + 5) } }],
   }

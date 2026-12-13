@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -10,7 +11,7 @@ import { projectRoot } from "../support/lsp-process.mjs"
 
 test("resource definition respects non-default module srcPath instead of merging sibling modules", async (t) => {
   const fixture = await moduleSession(t)
-  const response = await fixture.session.request("textDocument/definition", fixture.query("title"))
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.query("title"))
   assert.equal(response.error, undefined)
   assert.deepEqual(response.result, [{
     uri: pathToFileURL(fixture.resourceA).href,
@@ -33,7 +34,7 @@ test("uses the explicit product target resource directories, not another target 
       ],
     }))
   } })
-  const response = await fixture.session.request("textDocument/definition", fixture.query("title"))
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.query("title"))
   assert.equal(response.error, undefined)
   assert.deepEqual(response.result, [{ uri: pathToFileURL(selectedResource).href, range: rangeOf(fixture.resourceText, "title") }])
 })
@@ -41,15 +42,15 @@ test("uses the explicit product target resource directories, not another target 
 test("changing module ownership invalidates warm resource definitions without editing the open source", async (t) => {
   const fixture = await moduleSession(t)
   const query = fixture.query("title")
-  assert.equal((await fixture.session.request("textDocument/definition", query)).result.length, 1)
+  assert.equal((await preparedNavigation(fixture.session, "textDocument/definition", query)).result.length, 1)
   fixture.profile.modules = fixture.profile.modules.slice(1)
   await fs.writeFile(fixture.profilePath, JSON.stringify(fixture.profile))
   watched(fixture.session, fixture.profilePath)
-  const warm = await fixture.session.request("textDocument/definition", query)
+  const warm = await preparedNavigation(fixture.session, "textDocument/definition", query)
   assert.equal(warm.error, undefined)
   assert.deepEqual(warm.result, [])
   const fresh = await fixture.startSession()
-  assert.deepEqual((await fresh.request("textDocument/definition", query)).result, warm.result)
+  assert.deepEqual((await preparedNavigation(fresh, "textDocument/definition", query)).result, warm.result)
 })
 
 test("resolves a module's self-package source import from the selected target sourceRoots", async (t) => {
@@ -65,7 +66,7 @@ test("resolves a module's self-package source import from the selected target so
   } })
   const source = "import { getName } from 'alpha/Test'\nconst name: string = getName()\n"
   fixture.session.changeDocument({ uri: fixture.uri, version: 2, text: source })
-  const response = await fixture.session.request("textDocument/definition", {
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", {
     textDocument: { uri: fixture.uri }, position: positionAt(source, source.lastIndexOf("getName") + 2),
   })
   assert.equal(response.error, undefined)
@@ -96,7 +97,7 @@ test("self-package definition uses an alias overlay and restores the disk declar
   const query = {
     textDocument: { uri: fixture.uri }, position: positionAt(source, source.lastIndexOf("getName") + 2),
   }
-  const open = await fixture.session.request("textDocument/definition", query)
+  const open = await preparedNavigation(fixture.session, "textDocument/definition", query)
   assert.equal(open.error, undefined)
   let offset = overlay.indexOf("getName")
   assert.deepEqual(open.result, [{ uri: aliasUri, range: {
@@ -105,7 +106,7 @@ test("self-package definition uses an alias overlay and restores the disk declar
   fixture.session.transport.send({ jsonrpc: "2.0", method: "textDocument/didClose", params: {
     textDocument: { uri: aliasUri },
   } })
-  const closed = await fixture.session.request("textDocument/definition", query)
+  const closed = await preparedNavigation(fixture.session, "textDocument/definition", query)
   assert.equal(closed.error, undefined)
   offset = declaration.indexOf("getName")
   assert.deepEqual(closed.result, [{ uri: pathToFileURL(targetPath).href, range: {
@@ -127,7 +128,7 @@ test("self-package definition admits a diskless target overlay within the select
   fixture.session.openDocument({ uri: targetUri, version: 1, text: overlay })
   const source = "import { getName } from 'alpha/New'\nconst name = getName()\n"
   fixture.session.changeDocument({ uri: fixture.uri, version: 2, text: source })
-  const response = await fixture.session.request("textDocument/definition", {
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", {
     textDocument: { uri: fixture.uri }, position: positionAt(source, source.lastIndexOf("getName") + 2),
   })
   assert.equal(response.error, undefined)
@@ -164,7 +165,7 @@ test("an explicit project selection disambiguates multiple targets without takin
       ] }))
     },
   })
-  const response = await fixture.session.request("textDocument/definition", fixture.query("title"))
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.query("title"))
   assert.equal(response.error, undefined)
   assert.deepEqual(response.result, [{ uri: pathToFileURL(selectedResource).href, range: rangeOf(fixture.resourceText, "title") }])
 })
@@ -184,17 +185,17 @@ test("changing the project selection refreshes warm results and retains the unsa
   const overlay = `// 😀 unsaved source\n${fixture.text}`
   fixture.session.changeDocument({ uri: fixture.uri, version: 2, text: overlay })
   const query = fixture.query("title", overlay)
-  const before = await fixture.session.request("textDocument/definition", query)
+  const before = await preparedNavigation(fixture.session, "textDocument/definition", query)
   assert.match(before.result[0].uri, /\/tablet\//)
   selection.targets.alpha = "default"
   fixture.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration", params: {
     settings: { arkts: { project: selection } },
   } })
-  const warm = await fixture.session.request("textDocument/definition", query)
+  const warm = await preparedNavigation(fixture.session, "textDocument/definition", query)
   assert.equal(warm.error, undefined)
   assert.deepEqual(warm.result, [{ uri: pathToFileURL(fixture.resourceA).href, range: rangeOf(fixture.resourceText, "title") }])
   const fresh = await fixture.startSession(overlay)
-  assert.deepEqual((await fresh.request("textDocument/definition", query)).result, warm.result)
+  assert.deepEqual((await preparedNavigation(fresh, "textDocument/definition", query)).result, warm.result)
 })
 
 test("a target resource directory does not have to be named resources", async (t) => {
@@ -207,7 +208,7 @@ test("a target resource directory does not have to be named resources", async (t
       { name: "default", resource: { directories: ["./src/main/resources_tablet"] } },
     ] }))
   } })
-  const response = await fixture.session.request("textDocument/definition", fixture.query("title"))
+  const response = await preparedNavigation(fixture.session, "textDocument/definition", fixture.query("title"))
   assert.equal(response.error, undefined)
   assert.deepEqual(response.result, [{ uri: pathToFileURL(customResource).href, range: rangeOf(fixture.resourceText, "title") }])
 })
@@ -223,11 +224,11 @@ test("custom resource edits refresh definitions and diagnostics without a source
     ] }))
   } })
   const query = fixture.query("title")
-  assert.equal((await fixture.session.request("textDocument/definition", query)).result.length, 1)
+  assert.equal((await preparedNavigation(fixture.session, "textDocument/definition", query)).result.length, 1)
   const changedText = JSON.stringify({ string: [{ name: "beta_only", value: "now local" }] })
   await fs.writeFile(customResource, changedText)
   watched(fixture.session, customResource)
-  assert.deepEqual((await fixture.session.request("textDocument/definition", query)).result, [])
+  assert.deepEqual((await preparedNavigation(fixture.session, "textDocument/definition", query)).result, [])
   const diagnostics = await fixture.session.transport.notification("textDocument/publishDiagnostics", ({ params }) => (
     params.uri === fixture.uri && params.version === 1
       && params.diagnostics.some(({ code, message }) => code === "arkui.resource.not-found" && message.includes("app.string.title"))

@@ -1,6 +1,6 @@
 import { stopReferenceVerifierWorkers } from "./references/reference-verifier-client.js"
 import { observeReferenceVerifierFault } from "./references/reference-verifier-fault.js"
-import { AsyncLocalStorage } from "node:async_hooks"
+import { WorkerReferenceDispatch } from "./worker-reference-dispatch.js"
 import { parentPort, threadId, workerData } from "node:worker_threads"
 
 import type { DocumentSnapshot } from "../contracts/document.js"
@@ -10,6 +10,7 @@ import { SingleRootProjectResolver } from "../project/single-root-project-resolv
 import { OhosTypeScriptSemanticEngine } from "./backends/ohos-typescript/engine.js"
 import { enableSharedSdkRetention } from "./backends/ohos-typescript/registry-pool.js"
 import { observeCompilerOwnershipFailure } from "./backends/ohos-typescript/compiler-resource-lifetime.js"
+import { releasePreparedContexts, releaseEndedPreparations, assertBackgroundPreparationAvailable } from "../core/types/prepared-scope-residency.js"
 import { ownershipFaultEvent } from "./semantic-worker-fault.js"
 import { workerRequestErrorCode } from "./semantic-worker-request-error.js"
 import { createSemanticRuntimeMetricsRecorder } from "./coordinator/metrics.js"
@@ -23,7 +24,7 @@ import { SemanticCancellationScope, cancellationSignal } from "./semantic-cancel
 import { isInteractiveSemanticWorkerMethod } from "./semantic-request-lanes.js"
 import { traceSemanticWorkerDispatch } from "./semantic-worker-queue-trace.js"
 import { workerRequestDocument } from "./semantic-worker-disk-source.js"
-import { isWorkerControl, pressureWorkerRecycleEnabled, requireParentPort,
+import { isWorkerControl, isMutationLike, pressureWorkerRecycleEnabled, requireParentPort,
   type WorkerControl } from "./semantic-worker-runtime-control.js"
 import {
   SEMANTIC_WORKER_PROTOCOL_VERSION,
@@ -51,13 +52,13 @@ const documents = new Map<string, DocumentSnapshot>()
 const appliedRevisions = new Map<number, number>()
 const projects = new SingleRootProjectResolver(data.rootUri)
 const cancellation = new SemanticCancellationScope()
-const referenceTraces = new AsyncLocalStorage<string | undefined>()
+const referenceDispatch = new WorkerReferenceDispatch()
 const testDiagnoseHoldMs = Number(process.env.ARKTS_TEST_WORKER_DIAGNOSE_HOLD_MS ?? 0)
 const testDiagnoseHoldSuffix = process.env.ARKTS_TEST_WORKER_DIAGNOSE_HOLD_URI_SUFFIX
 let testDiagnoseHeld = false
 const logger: StructuredLogger = {
-  info: (event, fields) => postLog("info", event, referenceFields(event, fields)),
-  error: (event, fields) => postLog("error", event, referenceFields(event, fields)),
+  info: (event, fields) => postLog("info", event, referenceDispatch.fields(event, fields)),
+  error: (event, fields) => postLog("error", event, referenceDispatch.fields(event, fields)),
 }
 enableSharedSdkRetention()
 const engine = new OhosTypeScriptSemanticEngine(projects, logger, {
@@ -91,7 +92,6 @@ engine.configureSdk(data.sdkConfiguration)
 
 let queue = Promise.resolve()
 let disposed = false
-let activeGlobalReferenceTraceId: string | undefined
 const sampleTimer = setInterval(sampleMemory, data.runtimeConfig.sampleIntervalMs)
 sampleTimer.unref()
 
@@ -107,6 +107,7 @@ port.on("message", (message: unknown) => {
 port.on("close", dispose)
 
 async function dispatch(message: unknown, receivedAt: number): Promise<void> {
+  if (!(isWorkerControl(message) && message.control === "shutdown")) await referenceDispatch.drainCancelled()
   if (isWorkerControl(message)) {
     if (message.control === "shutdown") {
       try { dispose() }
@@ -139,36 +140,23 @@ async function dispatch(message: unknown, receivedAt: number): Promise<void> {
       queueWaitMs: Math.round((performance.now() - receivedAt) * 100) / 100,
     })
   } else if (
-    activeGlobalReferenceTraceId
+    referenceDispatch.activeTrace
     && data.references?.trace
     && isInteractiveSemanticWorkerMethod(request.method)
   ) {
     logger.info("references.interactive.start", {
-      traceId: activeGlobalReferenceTraceId,
+      traceId: referenceDispatch.activeTrace,
       method: request.method,
       queueWaitMs: Math.round((performance.now() - receivedAt) * 100) / 100,
     })
   }
-  const run = () => runWorkerCommand(request, () => referenceTraces.run(traceId, () => answerRequest(request)))
+  const run = () => runWorkerCommand(request, () => referenceDispatch.trace(traceId, () => answerRequest(request)))
   if (request.method === "references") {
-    activeGlobalReferenceTraceId = traceId
-    void run().then(sampleMemory, failRuntime).finally(() => {
-      if (activeGlobalReferenceTraceId === traceId) activeGlobalReferenceTraceId = undefined
-    })
+    void referenceDispatch.start(request.cancelCell, traceId, run).then(sampleMemory, failRuntime)
     return
   }
   await run()
   sampleMemory()
-}
-
-function referenceFields(
-  event: string,
-  fields: Parameters<StructuredLogger["info"]>[1],
-): Parameters<StructuredLogger["info"]>[1] {
-  const traceId = referenceTraces.getStore()
-  return traceId && event.startsWith("references.")
-    ? { ...fields, traceId }
-    : fields
 }
 
 function failRuntime(error: unknown): void {
@@ -178,6 +166,7 @@ function failRuntime(error: unknown): void {
 }
 
 function applyControl(control: Exclude<WorkerControl, { readonly control: "shutdown" }>): void {
+  releaseEndedPreparations()
   if (control.control === "registerRoot") {
     roots.set(control.epoch, control.rootUri)
     configuredRoots.add(control.rootUri)
@@ -193,7 +182,7 @@ function applyControl(control: Exclude<WorkerControl, { readonly control: "shutd
   } else if (control.control === "recycleWitness") {
     const stats = engine.runtimeStats()
     const quiescent = stats.residentContextCount === 0
-      && stats.leaseCount === 0 && activeGlobalReferenceTraceId === undefined
+      && stats.leaseCount === 0 && referenceDispatch.activeTrace === undefined
     const pressureRecovered = witnessedL3Eviction && quiescent
       && data.references?.l03CostAwareEviction === true && readMemoryPressure() !== "level3"
     const eligible = witnessedL3Eviction && quiescent && !pressureRecovered
@@ -291,6 +280,9 @@ function invoke(
 ): Promise<unknown> {
   const signal = cancellationSignal(request.cancelCell)
   switch (request.method) {
+    case "prepareScope":
+      if (request.args.foreground !== true) assertBackgroundPreparationAvailable(rootUri)
+      return engine.prepareOpenGroup(document, signal, request.args.scope === "current" ? "current" : true)
     case "prepareDocument": return engine.prepareOpenGroup(document, signal)
     case "complete": return valueOf(engine.complete({
       document,
@@ -338,7 +330,7 @@ function invoke(
     case "foldingRanges": return valueOf(engine.foldingRanges({ document, ...request.args, signal }))
     case "formatDocument": return valueOf(engine.formatDocument({ document, options: request.args.options, signal }))
     case "documentSymbols": return valueOf(engine.documentSymbols({ document, signal }))
-    case "diagnose": return diagnose(document, signal)
+    case "diagnose": assertBackgroundPreparationAvailable(rootUri); return diagnose(document, signal)
     case "codeActions": return valueOf(engine.codeActions({ document, range: request.args.range, signal }))
     case "resolveCodeAction": return valueOf(engine.resolveCodeAction({
       document,
@@ -458,6 +450,7 @@ function readMemoryPressure(): SemanticMemoryLevel {
 
 function sampleMemory(): void {
   if (disposed) return
+  releaseEndedPreparations()
   const memory = process.memoryUsage()
   const before = engine.runtimeStats()
   runtimeMetrics.sample(memory, { semanticWorkerCount: 1, ...before })
@@ -488,10 +481,6 @@ function postLog(
 function dispose(): void {
   if (disposed) return
   disposed = true
-  clearInterval(sampleTimer)
+  clearInterval(sampleTimer); releasePreparedContexts()
   try { engine.dispose() } finally { stopOwnershipObservation(); stopVerifierFaultObservation() }
-}
-
-function isMutationLike(value: unknown): boolean {
-  return value !== null && typeof value === "object" && "revision" in value
 }

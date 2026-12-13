@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -16,7 +17,7 @@ for (const owned of [false, true]) test(`final configuration ${owned ? "owned sc
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
     for (let i = 0; i < 2; i++) {
-      const result = await f.session.request("textDocument/typeDefinition", {
+      const result = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: f.uri(`${folder}/Global.ets`), range: {
@@ -25,11 +26,17 @@ for (const owned of [false, true]) test(`final configuration ${owned ? "owned sc
     const rows = fs.readFileSync(path.join(f.directory, "final-configuration-handoff.jsonl"), "utf8")
       .trim().split("\n").map(JSON.parse)
     t.diagnostic(JSON.stringify(rows))
-    const initialization = rows.filter(row => row.method !== "typeDefinitions" && row.finalCalls === 96)
+    const initialization = rows.filter(row => row.method === "semanticReadiness" && row.finalCalls === 96)
     assert.ok(initialization.length > 0, "standalone preparation must actually exercise the qualified handoff")
     for (const row of initialization) {
       assert.equal(row.eligible, 96)
       assert.equal(row.leafReads, 96, "the original completed first side is shared, the later raw side remains")
+    }
+    const groupPreparation = rows.filter(row => row.method === "prepareDocument" && row.finalCalls === 96)
+    assert.equal(groupPreparation.length, 1, "the actual group handoff remains separately observable")
+    for (const row of groupPreparation) {
+      assert.equal(row.eligible, owned ? 96 : 0)
+      assert.equal(row.leafReads, owned ? 96 : 192)
     }
     const queries = rows.filter(row => row.method === "typeDefinitions")
     assert.equal(queries.length, 2)

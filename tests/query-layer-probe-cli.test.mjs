@@ -105,6 +105,16 @@ test("owner recovery probe observes real L3 eviction before querying an unseen t
     const eviction = result.report.timeline.find(event => event.phase === "pressure-eviction-observed")
     const query = result.report.timeline.find(event => event.phase === "query-start" && event.scenarioId === "recover")
     assert.ok(eviction.monotonicMs < query.monotonicMs)
+    const phases = result.report.timeline.filter(event => event.scenarioId === "recover"
+      && event.phase.startsWith("navigation-"))
+    assert.ok(phases.some(event => event.phase === "navigation-preparing"), "cold recovery exposes its handoff")
+    for (const pending of phases.filter(event => event.phase === "navigation-preparing")) {
+      const settled = phases.find(event => event.phase === "navigation-settled" && event.attempt === pending.attempt)
+      const followup = phases.find(event => event.phase === "navigation-attempt" && event.attempt === pending.attempt + 1)
+      assert.ok(settled && followup)
+      assert.ok(query.monotonicMs <= pending.monotonicMs && pending.monotonicMs <= settled.monotonicMs)
+      assert.ok(settled.monotonicMs <= followup.monotonicMs && followup.monotonicMs <= recovery.completedMs)
+    }
     assert.equal(result.report.inputIdentityUnchanged, true)
     assert.equal(result.report.releaseEligible, false)
   })

@@ -6,6 +6,7 @@ import type { SourceResetAdmissions } from "./source-reset-admission.js"
 import { reconcileResolutionOwner, synchronizeContextDelta, typeContextResetReason } from "./type-context-reset.js"
 import type { WorkspaceEngineEntry } from "./type-workspace-entry.js"
 import { SemanticInputUnavailableError } from "./typescript-query-inputs.js"
+import { admitColdScope } from "./cold-scope-admission.js"
 
 interface ResolutionAdmissionPort {
   resolver: LocalPackageResolver
@@ -39,7 +40,7 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
     contextId !== path.resolve(workspace.rootPath) || port.reuse) ?? (resolutionChanged ? "resolution-generation-change" : undefined)
   const proof = port.admissions.begin(contextId, workspace.canonicalRootId ?? path.resolve(workspace.rootPath),
     previous, resetReason, port.checkpoint)
-  const refreshReadiness = resetReason !== "canonical-owner-change" && previous?.engine.hasReadinessRefreshIntent() === true
+  const refreshReadiness = resetReason !== "canonical-owner-change" && (previous?.engine.hasReadinessRefreshIntent() === true || port.admissions.hasRefreshIntent(contextId))
   if (resetReason) {
     if (resetReason === "canonical-owner-change") port.resolver.projectFor(workspace.rootPath).invalidate()
     if (!port.coordinator.remove(contextId, resetReason)) throw new SemanticInputUnavailableError()
@@ -47,6 +48,10 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
   }
   // Construction may throw. Keep its pending capsule so a later cold acquire
   // cannot silently admit a configuration that failed this replacement window.
+  if (!port.coordinator.peek(contextId)) {
+    port.admissions.assertCurrent(proof, port.checkpoint)
+    admitColdScope(workspace, port.resolver, port.checkpoint, port.access)
+  }
   const lease = port.coordinator.acquire(contextId, promoteRecency)
   const entry = lease.context, newEntry = previous !== entry
   const started = port.trace ? performance.now() : undefined
@@ -59,6 +64,7 @@ export function prepareContextEntry(workspace: SemanticWorkspaceView, contextId:
       durationMs: performance.now() - started, newEntry, resetReason: resetReason ?? null,
     })
     port.admissions.complete(contextId, proof)
+    port.admissions.consumeRefreshIntent(contextId)
     port.admissions.consumeConfiguration(previous)
     return { workspace, lease, entry, state }
   } catch (error) {

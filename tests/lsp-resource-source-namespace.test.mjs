@@ -6,6 +6,7 @@ import test from "node:test"
 import { pathToFileURL } from "node:url"
 import { createReadinessFixture, initializeReadinessFixture } from "./support/semantic-readiness-lsp.mjs"
 import { projectRoot } from "./support/lsp-process.mjs"
+import { preparedNavigation } from "./support/prepared-navigation-lsp.mjs"
 import { createTestResourceScope } from "./support/test-resource-scope.mjs"
 import { nativeWireAuditOptions, readNativeWireAudit } from "./support/native-wire-audit-options.mjs"
 
@@ -50,13 +51,29 @@ test(`Stage resource/source namespace respects physical aliases: ${mode} (config
     fs.linkSync(resource, path.join(f.workspace, "entry/src/main/ets/ResourceAlias.ets"))
   }
   await initializeReadinessFixture(f, hardlink ? 3 : 2)
-  assert.equal(f.initialPreparation.semanticState, withPackage && !physicalAlias ? "partial" : "degraded")
+  // Candidate discovery survives an invalid target/resource scope. SDK partial
+  // support is not a stable-unit or complete-project certificate (ADR0067).
+  assert.equal(f.initialPreparation.semanticState, withPackage ? "partial" : "degraded")
+  assert.deepEqual(f.initialPreparation.readyCapabilities, [])
+  assert.equal(f.initialPreparation.inputIdentity, null)
+  assert.equal(f.initialPreparation.coverage, null)
+  if (withPackage) {
+    assert.deepEqual(f.initialPreparation.unavailableReasons, ["sdk-inputs-incomplete"])
+    assert.equal(f.initialPreparation.sourceNamespace.sources, hardlink ? 3 : 2)
+    assert.equal(f.initialPreparation.sourceNamespace.programInputs, undefined)
+  }
   const main = f.uri(names["Main.ets"])
   f.session.openDocument({ uri: main, version: 1, text: f.sources["Main.ets"] })
-  const definition = () => f.session.request("textDocument/definition", { textDocument: { uri: main },
+  const definition = () => preparedNavigation(f.session, "textDocument/definition", { textDocument: { uri: main },
     position: { line: 1, character: 28 } })
   const before = await definition()
   assert.equal(before.error, undefined); assert.equal(before.result.length, 1)
+  if (physicalAlias) {
+    const complete = await f.session.request("textDocument/references", { textDocument: { uri: main },
+      position: { line: 1, character: 28 }, context: { includeDeclaration: true } })
+    assert.equal(complete.error?.code, -32803, "known target identity does not qualify an invalid source scope for complete search")
+    assert.equal(complete.result, undefined)
+  }
   const wire = () => readNativeWireAudit(audit)
   const sourceTasks = () => wire().filter(row => row.kind === "request"
     && ["maintenance/changes", "maintenance/start", "catalog/start"].includes(row.frame.method))

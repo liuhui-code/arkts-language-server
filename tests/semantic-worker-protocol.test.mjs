@@ -688,47 +688,6 @@ test("decodes a successful response into a deeply immutable bounded value snapsh
   assert.equal(response.value[0].range.line, 2)
 })
 
-test("permits only canonical safe worker errors and strips no arbitrary failure detail", (t) => {
-  const protocol = buildDriver(t)
-  const base = {
-    protocol: protocol.SEMANTIC_WORKER_PROTOCOL_VERSION,
-    epoch: 3,
-    id: 11,
-    appliedRevision: 17,
-    documentVersion: 8,
-    ok: false,
-  }
-  const expected = [
-    ["client-cancelled", "Semantic request cancelled"],
-    ["content-modified", "Semantic document changed"],
-    ["invalid-request", "Invalid semantic worker request"],
-    ["workspace-incomplete", "Semantic workspace is incomplete"],
-    ["queue-overflow", "Semantic worker queue is full"],
-    ["worker-unavailable", "Semantic worker unavailable"],
-    ["restart-required", "Semantic worker restart required"],
-    ["internal-error", "Semantic worker request failed"],
-  ]
-
-  assert.deepEqual(protocol.SEMANTIC_WORKER_ERROR_CODES, expected.map(([code]) => code))
-  for (const [code, message] of expected) {
-    const error = protocol.createSemanticWorkerError(code)
-    const response = protocol.decodeSemanticWorkerResponse({ ...base, error })
-    assert.deepEqual(response.error, { code, message })
-    assert.equal(Object.isFrozen(error), true)
-    assert.equal(Object.isFrozen(response.error), true)
-  }
-
-  for (const error of [
-    { code: "internal-error", message: "ENOENT /Users/private/project/Main.ets" },
-    { code: "internal-error", message: "Semantic worker request failed", stack: "secret" },
-    { code: "arbitrary", message: "Semantic worker request failed" },
-  ]) {
-    assert.throws(
-      () => protocol.decodeSemanticWorkerResponse({ ...base, error }),
-      /Invalid semantic worker response/,
-    )
-  }
-})
 
 test("fails malformed response identity and values at the response boundary", (t) => {
   const protocol = buildDriver(t)

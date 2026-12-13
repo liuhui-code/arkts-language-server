@@ -1,4 +1,5 @@
 import { DOCUMENT_SYNC_CAPABILITY } from "./support/capability-contract.mjs"
+import { preparedNavigationResponse } from "./support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import fs from "node:fs"
@@ -131,7 +132,7 @@ test("returns an exact cross-file definition from an ArkTS dependency", async (t
     },
   })
 
-  const response = await server.response(3)
+  const response = await preparedNavigationResponse(server, 3, "textDocument/definition", { textDocument: { uri: mainUri }, position: { line: 3, character: 10 } })
   const locations = Array.isArray(response.result) ? response.result : [response.result]
   assert.equal(locations.length, 1)
   assert.equal(locations[0].uri, modelUri)
@@ -180,7 +181,7 @@ test("returns the exact unopened type definition for an ArkTS variable", async (
     },
   })
 
-  const response = await server.response(4)
+  const response = await preparedNavigationResponse(server, 4, "textDocument/typeDefinition", { textDocument: { uri: mainUri }, position: { line: 3, character: 2 } })
   assert.equal(response.error, undefined, JSON.stringify(response.error))
   const locations = Array.isArray(response.result) ? response.result : [response.result]
   assert.deepEqual(locations, [{
@@ -272,7 +273,7 @@ test("returns exact unopened implementations of an ArkTS interface and abstract 
 async function warmInlayDocument(server, uri) {
   server.send({ jsonrpc: "2.0", id: 6, method: "textDocument/definition",
     params: { textDocument: { uri }, position: { line: 5, character: 42 } } })
-  const answer = await server.response(6)
+  const answer = await preparedNavigationResponse(server, 6, "textDocument/definition", { textDocument: { uri }, position: { line: 5, character: 42 } })
   assert.equal(answer.error, undefined, JSON.stringify(answer))
   assert.deepEqual(answer.result, [{ uri, range: {
     start: { line: 0, character: 9 }, end: { line: 0, character: 15 },

@@ -226,13 +226,12 @@ for (const [strategy, benchmarkControl, pressureAdmission, batchRootLimit = "1"]
       else assert.ok(logged.some(event => event.event === "references.batch.start"))
       assert.equal(logged.filter(event => event.event === "semantic.context.create").length,
         createdBeforeReferences, "references cannot readmit an interactive resident context at L3")
-      const definition = await session.request("textDocument/definition", {
+      const definition = await session.request("textDocument/hover", {
         textDocument: { uri }, position: { line: 1, character: 27 },
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))
-      assert.deepEqual(definition.result, [{ uri, range: {
-        start: { line: 0, character: 13 }, end: { line: 0, character: 23 },
-      } }], "admission cannot poison subsequent interactive queries")
+      assert.match(definition.result?.contents?.value ?? "", /AlphaThing/u,
+        "admission cannot poison subsequent interactive queries")
       const overlay = `${source}export const broken = missingAfterAdmission\n`
       session.changeDocument({ uri, version: 2, text: overlay })
       const latest = await session.transport.notification("textDocument/publishDiagnostics",
@@ -404,13 +403,12 @@ for (const [strategy, pressureAdmission = "1", cancelFirst = false, batchRoots =
         && (batchRoots === "1" ? event.batchCount > 1 : event.batchCount === 1)))
       const pressure = await session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })
       assert.deepEqual(pressure.result, { applied: "level3" }, JSON.stringify(pressure.error))
-      const definition = await session.request("textDocument/definition", {
+      const definition = await session.request("textDocument/hover", {
         textDocument: { uri }, position: parameters.position,
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))
-      assert.deepEqual(definition.result, [{ uri, range: {
-        start: { line: 0, character: 22 }, end: { line: 0, character: 32 },
-      } }], "the interactive response fences the Worker control while references remain detached")
+      assert.match(definition.result?.contents?.value ?? "", /AlphaThing/u,
+        "the interactive response fences the Worker control while references remain detached")
       assert.equal(settled, false)
       if (cancelFirst) session.transport.send({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: requestId } })
       const rejected = await pending

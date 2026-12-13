@@ -1,3 +1,5 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
+import { assertNavigationInputRefused } from "../support/navigation-rejection-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -14,7 +16,7 @@ test("repeated navigation checks cancellation directly without root overlay look
       `import "./Unused${(i + 1) % 400}"\nexport const value${i} = ${i}\n`)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 20_000)
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     const first = await query()
     assert.equal(first.error, undefined, JSON.stringify(first))
@@ -47,7 +49,7 @@ test("cold dependency metadata retains physical proofs without repeating per-edg
     const installed = rows.flatMap(row => Object.entries(row.callers))
       .filter(([caller]) => caller.includes("installedSourcePath")).reduce((sum, [, count]) => sum + count, 0)
     t.diagnostic(JSON.stringify({ sources: 400, metadataLoadSourceRealpaths: repeated, installedSourceRealpaths: installed }))
-    const definition = await f.session.request("textDocument/typeDefinition", {
+    const definition = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
@@ -59,7 +61,9 @@ test("cold dependency metadata retains physical proofs without repeating per-edg
 
 test("cold type navigation retains a cyclic global introducer beyond raw delivery and follows unsaved removal/undo",
   { timeout: 40_000 }, async t => {
-    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t)
+    // This oracle measures source topology, independently of automatic diagnostics.
+    const { f, folder, sourceRoot, main } = createSdkPartialScopeFixture(t, undefined,
+      { ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "5000" })
     for (let i = 96; i < 400; i++) fs.writeFileSync(path.join(sourceRoot, `Unused${i}.ts`), "export {}\n")
     const external = path.join(sourceRoot, "node_modules/influence/index.d.ts")
     fs.mkdirSync(path.dirname(external), { recursive: true })
@@ -77,16 +81,30 @@ test("cold type navigation retains a cyclic global introducer beyond raw deliver
     const offset = declaration.indexOf("CyclicGlobal")
     const expected = [{ uri: f.uri(`${folder}/node_modules/influence/index.d.ts`),
       range: { start: positionAt(declaration, offset), end: positionAt(declaration, offset + "CyclicGlobal".length) } }]
-    const first = await f.session.request("textDocument/typeDefinition", params)
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.deepEqual(first.result, expected)
+    // This dependency is outside the source catalog and raw-delivery prefix.
+    // Its original dependency owner must still reject a physical retarget.
+    const originalDirectory = path.dirname(external), outside = path.join(f.directory, "moved-influence")
+    fs.renameSync(originalDirectory, outside)
+    fs.symlinkSync(outside, originalDirectory, process.platform === "win32" ? "junction" : "dir")
+    const retargeted = await f.session.request("textDocument/typeDefinition", params)
+    assert.ok([-32803, -32801].includes(retargeted.error?.code), JSON.stringify(retargeted))
+    assert.equal(retargeted.result, undefined)
+    fs.rmSync(originalDirectory, { recursive: true, force: true })
+    fs.renameSync(outside, originalDirectory)
+    let recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
+    if (recovered.error?.code === -32803) recovered = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
+    assert.equal(recovered.error, undefined, JSON.stringify(recovered))
+    assert.deepEqual(recovered.result, expected)
     const uri = f.uri(`${folder}/Unused351.ts`)
     f.session.openDocument({ uri, version: 1, text: 'import "./Unused350"\nexport {}\n' })
-    const removed = await f.session.request("textDocument/typeDefinition", params)
+    const removed = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(removed.error, undefined, JSON.stringify(removed))
     assert.deepEqual(removed.result, [])
     f.session.changeDocument({ uri, version: 2, text: introducing })
-    const restored = await f.session.request("textDocument/typeDefinition", params)
+    const restored = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(restored.error, undefined, JSON.stringify(restored))
     assert.deepEqual(restored.result, expected)
     assert.equal(fs.readFileSync(path.join(sourceRoot, "Unused351.ts"), "utf8"), introducing)
@@ -107,7 +125,7 @@ test("repeated imports share the containing-file boundary proof without changing
     // The admitted read supplies the physical origin for these three edges;
     // ordinary input and final publication proofs still validate that owner.
     assert.equal(calls.length, 0)
-    const definition = await f.session.request("textDocument/typeDefinition", {
+    const definition = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
@@ -125,7 +143,7 @@ test("graph input preparation hands its proof to the query final fence without a
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const observations = path.join(f.directory, "scope-early-unions.jsonl")
     fs.writeFileSync(observations, "")
-    const response = await f.session.request("textDocument/typeDefinition", {
+    const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     assert.equal(response.error, undefined, JSON.stringify(response))
@@ -133,7 +151,7 @@ test("graph input preparation hands its proof to the query final fence without a
       range: { start: { line: 0, character: 6 }, end: { line: 0, character: 17 } } }])
     assert.equal(fs.readFileSync(observations, "utf8"), "", "the actual query owns the final uncached union")
     fs.writeFileSync(path.join(sourceRoot, "Unused0.ts"), 'import "./Global"\nexport {}\n')
-    const query = () => f.session.request("textDocument/typeDefinition", {
+    const query = () => preparedNavigation(f.session, "textDocument/typeDefinition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) })
     let changed = await query()
@@ -167,13 +185,17 @@ for (const consistency of ["snapshot", "strict-disk"]) test(`SDK name independen
       fs.writeFileSync(path.join(sourceRoot, "Global.ets"), global)
       if (consistency === "snapshot") f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
         params: { changes: [{ uri: f.uri(`${folder}/Global.ets`), type: 2 }] } })
-      let result = await f.session.request("textDocument/definition", params)
-      if (result.error?.code === -32803) result = await f.session.request("textDocument/definition", params)
+      let result = await preparedNavigation(f.session, "textDocument/definition", params)
+      if (result.error?.code === -32803) result = await preparedNavigation(f.session, "textDocument/definition", params)
+      if (consistency === "strict-disk" && result.result === null) {
+        await assertNavigationInputRefused(f.session, result, params.textDocument.uri, 0)
+        result = await preparedNavigation(f.session, "textDocument/definition", params)
+      }
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, exact)
       assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").at(-1).programProjectFiles, expected)
       if (expected === 100) {
-        const merged = await f.session.request("textDocument/definition", { textDocument: params.textDocument,
+        const merged = await preparedNavigation(f.session, "textDocument/definition", { textDocument: params.textDocument,
           position: positionAt(text, text.lastIndexOf("merged") + 1) })
         const offset = global.indexOf("merged")
         assert.equal(merged.error, undefined, JSON.stringify(merged))
@@ -199,23 +221,22 @@ test("an independent SDK global proof cannot renew SDK inputs changed inside the
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/definition", params)
+    const first = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").at(-1).programProjectFiles, 4)
     const plan = path.join(f.directory, "sdk-baseline-mutation.json")
     fs.writeFileSync(plan, JSON.stringify({ text: "declare class SharedSDK {}\ndeclare class NewSDKGlobal {}\n" }))
     f.session.openDocument({ uri: params.textDocument.uri, version: 1, text: main + "\nexport const edit = 1\n" })
-    const stale = await f.session.request("textDocument/definition", params)
+    const stale = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(fs.existsSync(plan + ".fired"), true, "change happens inside the actual compiler build")
-    assert.equal(stale.error?.code, -32803, JSON.stringify(stale))
+    await assertNavigationInputRefused(f.session, stale, params.textDocument.uri, 1)
     for (let repeat = 0; repeat < 2; repeat++) {
-      const unchanged = await f.session.request("textDocument/definition", params)
-      assert.equal(unchanged.error?.code, -32803, "source edits cannot authorize renewal of unnotified SDK inputs")
-      assert.equal(unchanged.result, undefined)
+      const unchanged = await preparedNavigation(f.session, "textDocument/definition", params)
+      await assertNavigationInputRefused(f.session, unchanged, params.textDocument.uri, 1)
     }
     f.session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
       params: { settings: { arkts: { sdk: { path: f.sdk } } } } })
-    const fresh = await f.session.request("textDocument/definition", params)
+    const fresh = await preparedNavigation(f.session, "textDocument/definition", params)
     assert.equal(fresh.error, undefined, JSON.stringify(fresh))
     assert.deepEqual(fresh.result, first.result)
     assert.equal(f.events().filter(e => e.event === "semantic.worker.started").length, 1)
@@ -236,11 +257,11 @@ test("global augmentation nested inside an ambient module blocks SDK name-indepe
     fs.writeFileSync(path.join(sourceRoot, "Main.ets"), text)
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
-    const definition = await f.session.request("textDocument/definition", {
+    const definition = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.indexOf("GlobalThing") + 1) })
     assert.equal(definition.error, undefined, JSON.stringify(definition))
     assert.equal(f.events().filter(e => e.event === "semantic.definition.complete").at(-1).programProjectFiles, 101)
-    const nested = await f.session.request("textDocument/definition", {
+    const nested = await preparedNavigation(f.session, "textDocument/definition", {
       textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(text, text.lastIndexOf("nested") + 1) })
     assert.equal(nested.error, undefined, JSON.stringify(nested))
     const offset = declaration.indexOf("nested")
@@ -355,8 +376,8 @@ for (const consistency of ["snapshot", "strict-disk"]) test(`projected scope reu
     await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
     const params = { textDocument: { uri: f.uri(`${folder}/Main.ets`) },
       position: positionAt(main, main.indexOf("GlobalThing") + 1) }
-    const first = await f.session.request("textDocument/typeDefinition", params)
-    const hot = await f.session.request("textDocument/typeDefinition", params)
+    const first = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
+    const hot = await preparedNavigation(f.session, "textDocument/typeDefinition", params)
     assert.equal(first.error, undefined, JSON.stringify(first))
     assert.equal(hot.error, undefined, JSON.stringify(hot))
     assert.deepEqual(hot.result, [{ uri: f.uri(`${folder}/Global.ets`),
@@ -386,7 +407,7 @@ test("full prepared Program proofs share parent resolution without omitting inpu
     assert.equal(prepared.params.report.coverage.projectSources, 98)
     const uri = f.uri("Main.ets"), params = { textDocument: { uri }, position: { line: 1, character: 24 } }
     for (let repeat = 0; repeat < 2; repeat++) {
-      const result = await f.session.request("textDocument/definition", params)
+      const result = await preparedNavigation(f.session, "textDocument/definition", params)
       assert.equal(result.error, undefined, JSON.stringify(result))
       assert.deepEqual(result.result, [{ uri: f.uri("Unopened.ets"),
         range: { start: { line: 0, character: 16 }, end: { line: 0, character: 28 } } }])
@@ -409,7 +430,7 @@ test("complete Program completion bounds physical resolution across an overlay e
     for (let index = 0; index < 2048; index++) fs.writeFileSync(path.join(noise, `Unused${index}.ts`), "export {}\n")
     await f.session.initialize({ initializationOptions: { sdk: { path: f.sdk } } })
     const prepared = await f.session.transport.notification("arkts/semanticPreparation", m => m.params.phase === "complete", 15_000)
-    assert.equal(prepared.params.report.semanticState, "ready")
+    assert.equal(prepared.params.report.semanticState, "ready", JSON.stringify(prepared.params.report))
     const uri = f.uri("Main.ets"), text = f.sources["Main.ets"] + "\nres"
     f.session.openDocument({ uri, version: 1, text })
     for (let repeat = 0; repeat < 2; repeat++) {

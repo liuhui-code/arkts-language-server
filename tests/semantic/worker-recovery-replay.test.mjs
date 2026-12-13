@@ -23,10 +23,10 @@ test("recovery preserves both documents changed after the replay snapshot", { ti
   f.session.changeDocument({ uri: f.uri("Unopened.ets"), version: 2, text: "// dependency edit\n" + dependency })
   await f.barrier()
   f.release()
-  const result = await f.definition()
+  const result = await f.preparedDefinition()
   f.report.observations.first = result
   f.report.observations.readiness = await f.readiness()
-  f.report.observations.repeated = await f.definition()
+  f.report.observations.repeated = await f.preparedDefinition()
   assert.deepEqual(result.result, exactDefinition(f, "latestQueried", 2), JSON.stringify(result))
   assert.deepEqual(f.report.observations.repeated.result, exactDefinition(f, "latestQueried", 2))
 })
@@ -48,10 +48,10 @@ test("closing and reopening after the recovery snapshot preserves a reset docume
     text: "// reopened\n" + f.sources["Main.ets"].replaceAll("neverQueried", "latestQueried") })
   await f.barrier()
   f.release()
-  const result = await f.definition()
+  const result = await f.preparedDefinition()
   f.report.observations.readiness = await f.readiness()
   assert.deepEqual(result.result, exactDefinition(f))
-  assert.deepEqual((await f.definition()).result, exactDefinition(f))
+  assert.deepEqual((await f.preparedDefinition()).result, exactDefinition(f))
 })
 
 test("closing and reopening before the recovery snapshot preserves a reset document version", { timeout: 25000 }, async t => {
@@ -73,10 +73,10 @@ test("closing and reopening before the recovery snapshot preserves a reset docum
     try { return f.read("unresponsive-entered.json").stage === "startup" } catch { return false }
   }, "replacement startup")
   f.release()
-  const result = await f.definition()
+  const result = await f.preparedDefinition()
   f.report.observations.readiness = await f.readiness()
   assert.deepEqual(result.result, exactDefinition(f), JSON.stringify(result))
-  assert.deepEqual((await f.definition()).result, exactDefinition(f))
+  assert.deepEqual((await f.preparedDefinition()).result, exactDefinition(f))
 })
 
 test("closing during replay restores disk authority instead of the retired unsaved text", { timeout: 25000 }, async t => {
@@ -94,8 +94,8 @@ test("closing during replay restores disk authority instead of the retired unsav
   f.closeDocument("Main.ets")
   await f.barrier()
   f.release()
-  assert.deepEqual((await f.definition("Main.ets", 1)).result, exactDefinition(f, "neverQueried", 0))
-  assert.deepEqual((await f.definition("Main.ets", 1)).result, exactDefinition(f, "neverQueried", 0))
+  assert.deepEqual((await f.preparedDefinition("Main.ets", 1)).result, exactDefinition(f, "neverQueried", 0))
+  assert.deepEqual((await f.preparedDefinition("Main.ets", 1)).result, exactDefinition(f, "neverQueried", 0))
   f.report.observations.readiness = await f.readiness()
 })
 
@@ -116,10 +116,10 @@ test("A B A recovery edits cannot publish a definition from the old dependency o
   f.session.changeDocument({ uri: f.uri("Main.ets"), version: 4, text: "// Main v4\n" + f.sources["Main.ets"] })
   await f.barrier()
   f.release()
-  const first = await f.definition()
+  const first = await f.preparedDefinition()
   f.report.observations.first = first
   f.report.observations.readiness = await f.readiness()
-  f.report.observations.repeated = await f.definition()
+  f.report.observations.repeated = await f.preparedDefinition()
   assert.deepEqual(first.result, exactDefinition(f, "neverQueried", 1), JSON.stringify(first))
   assert.deepEqual(f.report.observations.repeated.result, exactDefinition(f, "neverQueried", 1))
 })

@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
 import { makeQueryLayerFixture } from "../support/query-layer-fixture.mjs"
+import { diagnosticCancellationWindow } from "../support/diagnostic-cancellation-window.mjs"
 
 test("an uncached cross-file definition overtakes a queued second diagnostic", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-diagnostic-priority-"))
@@ -247,6 +248,7 @@ test("queued completion cancellation publishes once and a changed overlay recove
     })
     const uri = name => pathToFileURL(path.join(fixture.suite.workspace, name)).href
     const logDirectory = path.join(fixture.directory, "logs")
+    const cancellationWindow = diagnosticCancellationWindow(fixture.directory)
     const session = new LspSession({
       command: process.execPath, args: [fixture.suite.server, "--stdio"],
       rootUri: pathToFileURL(fixture.suite.workspace).href,
@@ -259,6 +261,7 @@ test("queued completion cancellation publishes once and a changed overlay recove
         ARKTS_TEST_WORKER_DIAGNOSE_HOLD_URI_SUFFIX: "/DiagnosticA.ets",
         ARKTS_TEST_WORKER_DIAGNOSE_HOLD_MS: "1800",
         ARKTS_TEST_WORKER_DIAGNOSE_HOLD_COOPERATIVE: "1",
+        ...cancellationWindow.environment,
       },
     })
     t.after(() => session.close().catch(() => {}))
@@ -271,7 +274,7 @@ test("queued completion cancellation publishes once and a changed overlay recove
     for (const name of ["DiagnosticA.ets", "DiagnosticB.ets"]) {
       session.openDocument({ uri: uri(name), version: 1, text: files[name] })
     }
-    await waitForEvent(logDirectory, "semantic.test.diagnose.hold.start")
+    await cancellationWindow.wait()
     await session.transport.notification("window/logMessage", message => (
       message.params.message.includes(`diagnostics test delay settled ${uri("DiagnosticB.ets")}`)
     ), 10_000)
@@ -287,6 +290,7 @@ test("queued completion cancellation publishes once and a changed overlay recove
     assert.equal(cancelled.error?.code, -32800, JSON.stringify(cancelled))
     assert.equal(cancelled.result, undefined)
     assert.equal(readEvents(logDirectory).some(({ event }) => event === "semantic.test.diagnose.hold.end"), false)
+    cancellationWindow.release()
 
     const changed = 'class DetailsPanel {\n  currentTitle: string = ""\n\n  build(): void {\n    this.\n  }\n}\n'
     const latestPublication = session.transport.notification("textDocument/publishDiagnostics",
@@ -446,7 +450,7 @@ test("an edit invalidates a definition queued behind diagnostics", async (t) => 
   if (old.error) {
     assert.equal(old.error.code, -32801, JSON.stringify(old.error))
   } else {
-    assert.deepEqual(old.result, [], "the old definition must not publish a stale location")
+    assert.deepEqual(old.result, null, "the old definition must not publish a stale location")
   }
   const latest = await changedDiagnostics
   assert.equal(latest.params.version, 2)

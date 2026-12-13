@@ -33,7 +33,7 @@ if (!isMainThread && process.env.ARKTS_LSP_LOG_DIR) {
         if ([...source.matchAll(capacity)].length !== 1) throw Error("one actual lazy snapshot capacity required")
         source = source.replace(capacity, "var MAX_LAZY_SNAPSHOTS = 0;")
       }
-      const hook = "this.updateSemanticRootPaths(workspace.semanticRootPaths);"
+      const hook = "this.updateSemanticRootPaths(preparedScopeRoots(this, workspace.semanticRootPaths, workspace[OPERATION_SCOPE]?.fallbackRoots));"
       if (source.split(hook).length !== 2) throw Error("one actual compiler workspace preparation required")
       source = source.replace(hook, hook + "\nglobalThis.__observeGroupLateInputs(workspace, this);")
       if (target) {

@@ -12,6 +12,7 @@ import { SemanticWorkerEngine } from "../../src/semantic/semantic-worker-proxy.j
 import { DefaultWorkspaceSymbolService } from "../../src/workspace/default-workspace-symbol-service.js"
 import { boundedCallHierarchyItems, boundedIncomingCalls } from "../../src/lsp/call-hierarchy-adapter.js"
 import { observeOwnerPressure } from "./query-layer-pressure.js"
+import { followOwnerNavigation } from "./query-layer-navigation.js"
 
 interface Suite {
   workspace: string; sdk: string; server: string; sidecar: string; outputPath: string
@@ -147,7 +148,8 @@ export async function runOwnerLayer(suite: Suite,
         }
         const response = target.kind === "references"
           ? await semantic.references({ ...query, includeDeclaration: target.includeDeclaration! })
-          : target.kind === "definition" ? await semantic.define(query)
+          : target.kind === "definition" ? await followOwnerNavigation(() => semantic.define(query), query,
+            (phase, details) => capture.mark?.(phase, { scenarioId: scenario.id, targetId: target.id, ...details }))
           : await semantic.implementations(query)
         const elapsedMs = performance.now() - started
         if (response.documentVersion !== document.version) throw new Error("QUERY_LAYER_STALE_RESULT")

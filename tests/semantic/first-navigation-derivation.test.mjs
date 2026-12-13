@@ -1,3 +1,4 @@
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -90,7 +91,7 @@ test(`changed bytes never borrow an initialized graph solely because syntax role
       .map(name => "--require=" + JSON.stringify(path.resolve("tests/fixtures", name))).join(" "),
   })
   x.f.session.changeDocument({ uri: x.uri, version: 2, text: "\n" + x.main })
-  const response = await x.f.session.request("textDocument/definition", { ...x.params,
+  const response = await preparedNavigation(x.f.session, "textDocument/definition", { ...x.params,
     position: { ...x.params.position, line: 1 } })
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.deepEqual(response.result, x.expected.map(item => ({ ...item, range: {

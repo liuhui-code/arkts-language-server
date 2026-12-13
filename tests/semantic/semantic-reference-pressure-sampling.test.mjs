@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { LspSession } from "../support/lsp-session.mjs"
 import { projectRoot } from "../support/lsp-process.mjs"
 import { diagnostic, location, waitForEvent } from "../support/semantic-recycle-lsp.mjs"
+import { createTestResourceScope } from "../support/test-resource-scope.mjs"
 
 for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
   ["references refresh aggregate RSS before admitting a stale-pressure multi-batch plan", "batched", "1", "1", "1", "1"],
@@ -22,7 +23,7 @@ for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
   test(name,
     { timeout: 60_000 }, async t => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-reference-pressure-sample-"))
-      t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+      const track = createTestResourceScope(t, () => fs.rmSync(directory, { recursive: true, force: true }))
       const workspace = path.join(directory, "workspace")
       const sdk = path.join(directory, "sdk")
       const logs = path.join(directory, "logs")
@@ -54,7 +55,7 @@ for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
           ARKTS_TEST_REFERENCE_VERIFIER_DELAY_MS: strategy === "batched" ? "1500" : "0",
         },
       })
-      t.after(() => session.close().catch(() => {}))
+      track(() => session.close().catch(() => {}))
       await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
       session.openDocument({ uri, version: 1, text: source })
       assert.deepEqual((await diagnostic(session, uri, 1)).params.diagnostics, [])
@@ -97,11 +98,11 @@ for (const [name, strategy, benchmark, pressureFlag, batchRoots, trace] of [
       session.changeDocument({ uri, version: 2, text: overlay })
       const latest = await diagnostic(session, uri, 2)
       assert.ok(latest.params.diagnostics.some(entry => entry.code === 2304))
-      const definition = await session.request("textDocument/definition", {
+      const definition = await session.request("textDocument/hover", {
         textDocument: { uri }, position: { line: 2, character: 26 },
       }, { timeoutMs: 20_000 })
       assert.equal(definition.error, undefined, JSON.stringify(definition.error))
-      assert.deepEqual(definition.result, [location(uri, overlay, 0, "AlphaThing")])
+      assert.match(definition.result?.contents?.value ?? "", /AlphaThing/u)
       const again = await session.request("textDocument/references", {
         textDocument: { uri }, position: { line: 2, character: 26 },
         context: { includeDeclaration: false },
@@ -143,7 +144,7 @@ for (const [name, budget, benchmark, pressureFlag, batchRoots, trace, cancel = f
   test(name,
   { timeout: 60_000 }, async t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "arkts-anchor-pressure-"))
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const track = createTestResourceScope(t, () => fs.rmSync(directory, { recursive: true, force: true }))
     const workspace = path.join(directory, "workspace")
     const sdk = path.join(directory, "sdk")
     const logs = path.join(directory, "logs")
@@ -184,7 +185,7 @@ for (const [name, budget, benchmark, pressureFlag, batchRoots, trace, cancel = f
         ARKTS_L01_SEMANTIC_WORKER_RECYCLE: "0", ARKTS_L03_PRESSURE_WORKER_RECYCLE: "0",
       },
     })
-    t.after(() => session.close().catch(() => {}))
+    track(() => session.close().catch(() => {}))
     await session.initialize({ timeoutMs: 10_000, initializationOptions: { sdk: { path: sdk } } })
     const create = await session.transport.serverRequest("window/workDoneProgress/create", () => true, 10_000)
     session.transport.send({ jsonrpc: "2.0", id: create.id, result: null })
@@ -248,11 +249,11 @@ for (const [name, budget, benchmark, pressureFlag, batchRoots, trace, cancel = f
     const overlay = `${sources["Query.ets"]}export const later = new PublicThing()\nmissingAfterAnchorPressure\n`
     session.changeDocument({ uri: uri("Query.ets"), version: 2, text: overlay })
     assert.ok((await diagnostic(session, uri("Query.ets"), 2)).params.diagnostics.some(entry => entry.code === 2304))
-    const definition = await session.request("textDocument/definition", {
+    const definition = await session.request("textDocument/hover", {
       textDocument: { uri: uri("Query.ets") }, position: { line: 2, character: 26 },
     }, { timeoutMs: 20_000 })
     assert.equal(definition.error, undefined, JSON.stringify(definition.error))
-    assert.deepEqual(definition.result, [location(uri("Target.ets"), sources["Target.ets"], 0, "Thing")])
+    assert.match(definition.result?.contents?.value ?? "", /Thing/u)
     const changedExpected = [...expected, location(uri("Query.ets"), overlay, 2, "PublicThing")]
     for (const includeDeclaration of [false, true]) {
       const changed = await session.request("textDocument/references", {

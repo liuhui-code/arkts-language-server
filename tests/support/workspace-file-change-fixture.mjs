@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url"
 import { buildSync } from "esbuild"
 
 import { LspProcess, projectRoot } from "./lsp-process.mjs"
+import { preparedNavigationResponse } from "./prepared-navigation-lsp.mjs"
 
 export function watchedFiles(server, changes) {
   server.send({
@@ -171,7 +172,9 @@ export async function definitionTargetUri(server, id, uri, position) {
     method: "textDocument/definition",
     params: { textDocument: { uri }, position },
   })
-  const response = await server.response(id)
+  const response = await preparedNavigationResponse(server, id, "textDocument/definition", {
+    textDocument: { uri }, position,
+  })
   assert.equal(response.error, undefined, JSON.stringify(response.error))
   const locations = response.result === null
     ? []

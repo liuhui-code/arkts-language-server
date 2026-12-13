@@ -1,3 +1,4 @@
+import { preparedNavigation } from "./prepared-navigation-lsp.mjs"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -41,6 +42,7 @@ export async function auditFixture(t, name, { loader = "worker-lifecycle-audit.c
     catch (error) { entry.error = error.message; throw error }
     finally { entry.elapsedMs = performance.now() - start }
   }
+  const navigationClient = { transport: f.session.transport, request }
   const release = () => {
     for (const name of ["unresponsive-release", "audit-gate-release", "audit-terminate-release"]) {
       fs.writeFileSync(path.join(f.directory, name), "released")
@@ -89,6 +91,8 @@ export async function auditFixture(t, name, { loader = "worker-lifecycle-audit.c
       assert.equal(message.params.report.semanticState, "ready")
     },
     readiness: (prepare = true) => request("arkts/semanticReadiness", { rootUri: f.rootUri, prepare }),
+    preparedDefinition: (file = "Main.ets", line = 2, character = 23) => preparedNavigation(navigationClient, "textDocument/definition", {
+      textDocument: { uri: f.uri(file) }, position: { line, character } }, { timeoutMs: 10000 }),
     definition: (file = "Main.ets", line = 2, character = 23) => request("textDocument/definition", {
       textDocument: { uri: f.uri(file) }, position: { line, character } }, { timeoutMs: 10000 }),
     closeDocument(name) {

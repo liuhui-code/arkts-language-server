@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
@@ -94,7 +95,7 @@ test("module groups retain dependency Programs across A B C A and global scans w
       const name = `Local${module.toUpperCase()}`
       if (!session.documentVersions.has(uri(file))) session.openDocument({ uri: uri(file), version: 1, text: files[file] })
       const offset = samples.length === 2 ? files[file].indexOf(name) : files[file].lastIndexOf(name)
-      const response = await session.request("textDocument/definition", {
+      const response = await preparedNavigation(session, "textDocument/definition", {
         textDocument: { uri: uri(file) }, position: positionAt(files[file], offset + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: uri(`${module}/src/main/ets/Local.ets`),
@@ -132,7 +133,7 @@ test("module groups retain dependency Programs across A B C A and global scans w
     const changed = `// moved declaration\n${files[localA]}`
     session.openDocument({ uri: uri(localA), version: 1, text: files[localA] })
     session.changeDocument({ uri: uri(localA), version: 2, text: changed })
-    const edited = await session.request("textDocument/definition", { textDocument: { uri: uri("a/src/main/ets/Query.ets") },
+    const edited = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri("a/src/main/ets/Query.ets") },
       position: positionAt(files["a/src/main/ets/Query.ets"], files["a/src/main/ets/Query.ets"].lastIndexOf("LocalA") + 1) })
     assert.equal(edited.error, undefined, JSON.stringify(edited))
     assert.deepEqual(edited.result, [{ uri: uri(localA), range: {
@@ -143,7 +144,7 @@ test("module groups retain dependency Programs across A B C A and global scans w
     fs.writeFileSync(path.join(workspace, localB), `// disk delta\n${files[localB]}`)
     session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: uri(localB), type: 2 }] } })
-    const disk = await session.request("textDocument/definition", { textDocument: { uri: uri("b/src/main/ets/Query.ets") },
+    const disk = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri("b/src/main/ets/Query.ets") },
       position: positionAt(files["b/src/main/ets/Query.ets"], files["b/src/main/ets/Query.ets"].lastIndexOf("LocalB") + 1) })
     assert.equal(disk.error, undefined, JSON.stringify(disk))
     assert.deepEqual(disk.result, [{ uri: uri(localB), range: {
@@ -154,7 +155,7 @@ test("module groups retain dependency Programs across A B C A and global scans w
     const unsavedText = 'import { LocalA } from "./Local"\nexport const newValue = new LocalA()\n'
     assert.equal(fs.existsSync(path.join(workspace, unsaved)), false)
     session.openDocument({ uri: uri(unsaved), version: 1, text: unsavedText })
-    const opened = await session.request("textDocument/definition", { textDocument: { uri: uri(unsaved) },
+    const opened = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri(unsaved) },
       position: positionAt(unsavedText, unsavedText.lastIndexOf("LocalA") + 1) })
     assert.equal(opened.error, undefined, JSON.stringify(opened))
     assert.deepEqual(opened.result, [{ uri: uri(localA), range: {
@@ -331,7 +332,7 @@ test("a retained module consumes an unrelated closed-file edit without scanning 
       .trim().split("\n").filter(Boolean).map(JSON.parse).filter(row => row.roots.includes(path.join(workspace, a))
         && !row.roots.includes(path.join(workspace, b)))
     const query = async () => {
-      const response = await session.request("textDocument/definition", { textDocument: { uri: uri(a) },
+      const response = await preparedNavigation(session, "textDocument/definition", { textDocument: { uri: uri(a) },
         position: positionAt(source("a"), source("a").lastIndexOf("LocalA") + 1) })
       assert.equal(response.error, undefined, JSON.stringify(response))
       assert.deepEqual(response.result, [{ uri: uri(a), range: {
@@ -385,7 +386,12 @@ test("group deltas retain actual cross-root compiler dependencies beyond the del
     assert.deepEqual(changed.result, expected(1), "root exclusion must not discard an actually loaded dependency")
     session.openDocument({ uri: uri(deep), version: 1, text: `// changed disk declaration\n${target}` })
     session.changeDocument({ uri: uri(deep), version: 2, text: `// overlay one\n// overlay two\n${target}` })
-    const overlay = await define(query, text, "Deep")
+    let overlay
+    try { overlay = await define(query, text, "Deep") }
+    catch (error) {
+      t.diagnostic(JSON.stringify(events().filter(e => /navigation|scope.preparation|group.preparation/.test(e.event)).slice(-35)))
+      throw error
+    }
     assert.equal(overlay.error, undefined, JSON.stringify(overlay))
     assert.deepEqual(overlay.result, expected(2), "an out-of-root overlay keeps its authoritative edited text")
     assert.deepEqual((await session.close({ timeoutMs: 5_000 })).exit, { code: 0, signal: null })
