@@ -76,6 +76,7 @@ export class WorkerProjectPreparation {
   }
   get active(): boolean { return this.initializations.size > 0 || this.groups.active || this.scopes.active || this.navigationTasks.size > 0 }
   hasCompleted(rootUri: string): boolean { return this.completedRoots.has(rootUri) }
+  forgetReleasedScopes(): void { this.scopes.forgetCompleted() }
   configurationChanged(): void { this.configuration++; this.groups.configurationChanged(); for (const root of this.preparationRoots) this.scopes.changed(root) }
   onDidPrepare(listener: (rootUri: string) => void): () => void {
     this.listeners.add(listener)

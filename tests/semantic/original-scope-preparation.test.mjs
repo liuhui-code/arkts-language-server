@@ -13,6 +13,22 @@ for (const empty of [false, true]) test(`SDK-only graph-gap hands the actual ori
   assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
 })
 
+test("each explicit L3 release permits fresh navigation preparation in the same Worker", { timeout: 30000 }, async t => {
+  const x = await originalScopeFixture(t, { env: { ARKTS_BENCHMARK_CONTROL: "1",
+    ARKTS_L03_PRESSURE_WORKER_RECYCLE: "0" } })
+  x.open()
+  assert.deepEqual((await x.define()).result, x.expected)
+  for (let round = 1; round <= 2; round++) {
+    const before = x.f.events().filter(e => e.event === "semantic.context.evict" && e.reason === "memory-level3").length
+    assert.deepEqual((await x.f.session.request("arkts/benchmark/applyMemoryPressure", { level: "level3" })).result,
+      { applied: "level3" })
+    await until(() => x.f.events().filter(e => e.event === "semantic.context.evict"
+      && e.reason === "memory-level3").length > before, "explicit release must evict the real owner")
+    assert.deepEqual((await x.define()).result, x.expected, `fresh public query after release ${round}`)
+  }
+  assert.equal(x.f.events().filter(e => e.event === "semantic.worker.started").length, 1)
+})
+
 test("automatic diagnosis hands a cold SDK-only original model to preparation before compiler work", { timeout: 30000 }, async t => {
   const x = await originalScopeFixture(t, { env: { ARKTS_TEST_DIAGNOSTIC_DELAY_MS: "0" } })
   x.open()

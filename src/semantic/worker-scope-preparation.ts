@@ -9,6 +9,8 @@ export class WorkerScopePreparation {
   private disposed = false
   constructor(private readonly onSettled: (root: string) => void = () => {}) {}
   get active(): boolean { return this.tasks.size > 0 }
+  /** Explicit residency release permits a new demand without revoking active leases. */
+  forgetCompleted(): void { this.completed.clear() }
   originalPrepared(root: string, generation: object | undefined): boolean {
     return this.prepared(root, generation, "original")
   }
