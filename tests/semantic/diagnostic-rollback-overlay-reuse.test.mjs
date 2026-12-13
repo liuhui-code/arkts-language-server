@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 import { completeLogEvents } from "../support/complete-log-events.mjs"
 import { createSdkPartialScopeFixture } from "../support/sdk-partial-scope-lsp.mjs"
 import { positionAt } from "../support/resident-interactive-lsp.mjs"
@@ -31,7 +32,7 @@ for (const owned of [true, false]) test(`cancelled read-only diagnostic retains 
     const query = async () => {
       const expected = ++queries
       const before = rows().filter(row => row.method === "typeDefinitions").length
-      const response = await f.session.request("textDocument/typeDefinition", {
+      const response = await preparedNavigation(f.session, "textDocument/typeDefinition", {
         textDocument: { uri: f.uri(`${folder}/Main.ets`) }, position: positionAt(main, main.indexOf("GlobalThing") + 1),
       })
       assert.equal(response.error, undefined, JSON.stringify(response))

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import test from "node:test"
+import { preparedNavigation } from "../support/prepared-navigation-lsp.mjs"
 
 import { startReadinessFixture } from "../support/semantic-readiness-lsp.mjs"
 
@@ -56,7 +57,7 @@ async function changedNotification(t, opened) {
   assert.equal(initial, 1)
   session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
     params: { changes: [{ uri: uri("Unopened.ets"), type: 2 }] } })
-  const response = await session.request("textDocument/definition", params)
+  const response = await preparedNavigation(session, "textDocument/definition", params)
   assert.equal(response.error, undefined, JSON.stringify(response))
   assert.deepEqual(response.result, expected(17))
   assert.equal(creates(), initial + 1, "actual content changes retain conservative context invalidation")
@@ -103,7 +104,7 @@ async function unchangedNotification(t, opened, promotion) {
     assert.equal(initial.length, 1, JSON.stringify(events().map(event => event.event)))
     session.transport.send({ jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
       params: { changes: [{ uri: uri("Unopened.ets"), type: 2 }] } })
-    const response = await session.request("textDocument/definition", params)
+    const response = await preparedNavigation(session, "textDocument/definition", params)
     assert.equal(response.error, undefined, JSON.stringify(response))
     assert.deepEqual(response.result, expected)
     const current = await session.request("arkts/semanticReadiness", { rootUri, prepare: false })

@@ -67,6 +67,22 @@ assigned and counted. Evidence: `integration-arkui-characterization-green.log`,
 `integration-legacy-oracles-green.log` and `integration-manifest-green.log` under
 the same `.bench/zed-completion-edits-20261213` directory.
 
+Three further committed-input positive queries needed the public preparation
+handoff after edit/save/close and file-move transitions. All seven tests in
+`tests/semantic/committed-input-query.test.mjs` passed after that alignment, with
+zero skips/todo/cancelled. Existing assertions still require exact ranges, three
+successful compiler calls, no unrelated disk-leaf revalidation, and one Worker.
+Evidence: `integration-committed-oracles-green.log`.
+
+The diagnostic rollback, dependency disk-freshness and highlight seed oracles were
+aligned next: 8/8 pass. Deliberate in-flight disk mutations still use raw public
+requests and must produce `-32803` with no result; recovery uses a new request
+after visible preparation. Rollback still requires the real cancelled cell,
+unchanged parse/read counters, exact output, and a single healthy Worker.
+Duplicate disk notification scenarios also pass 5/5 while preserving exact
+rebuild counts, physical identity/byte checks, and colliding-stat guards. Evidence:
+`integration-safety-oracles-green.log` and `integration-disk-notification-green.log`.
+
 ## Existing file-size debt
 
 The branch still contains four handwritten files above 500 lines:
