@@ -17,7 +17,8 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 test("classifies every executable test entry exactly once in an explicit layer", () => {
   const audit = validateTestLayerManifest({ root: projectRoot, manifest: TEST_LAYER_MANIFEST })
 
-  assert.equal(audit.entryCount, 425)
+  assert.equal(audit.entryCount, 426)
+  assert.equal(audit.assignments["tests/zed-deveco-lsp.test.mjs"], "protocol")
   assert.equal(audit.assignments["tests/semantic/project-sdk-resolution.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/installed-package-resolution.test.mjs"], "bundle-e2e")
   assert.equal(audit.assignments["tests/semantic/arkui-resource-provider.test.mjs"], "bundle-e2e")
@@ -400,7 +401,7 @@ test("classifies every executable test entry exactly once in an explicit layer",
   )
   assert.deepEqual(audit.layerCounts, {
     "unit-contract": 164,
-    protocol: 17,
+    protocol: 18,
     "bundle-e2e": 236,
     "artifact-e2e": 4,
     "sealed-artifact-e2e": 1,

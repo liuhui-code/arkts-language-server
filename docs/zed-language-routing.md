@@ -36,3 +36,5 @@ ArkTS、附加服务为 ArkTS Language Server。扩展注册测试只证明发�
 [问题诊断记录](reports/2026-12-13-appstorage-typescript-routing.md)的对照继续定位。
 
 参考：[Zed 文件类型设置](https://zed.dev/docs/reference/all-settings#file-types)。
+
+华为工具链可按工程接入。见 [Zed DevEco CLI 配置](../editors/zed/deveco-lsp.md)。

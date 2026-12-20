@@ -80,6 +80,7 @@ extension, or an unmanaged launcher. Remove such a collision in Zed first.
 Trust the project when Zed asks; Restricted Mode intentionally does not start
 language servers. A user-configured
 `lsp.arkts-language-server.binary.path` remains the highest-priority server.
+For Huawei DevEco CLI, see the [Zed adapter setup](editors/zed/deveco-lsp.md).
 
 The checked-in `grammars/arkts.wasm` is tied to the manifest repository and
 revision by `editors/zed/zed-grammar-lock.json` and SHA-256. Grammar upgrades
